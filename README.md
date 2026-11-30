@@ -39,14 +39,16 @@ Checks before pushing: `npm run lint`, `npm test`, `npm run build`.
 ## Deploy
 
 Vercel builds with `prisma migrate deploy && prisma db seed && next build`
-(`vercel.json`). Set every variable from `.env.example` except `NOTION_TOKEN`
-in the Vercel project.
+(`vercel.json`). The database variables come from connecting the Supabase
+project under Project > Storage. Set the rest from `.env.example` (except
+`NOTION_TOKEN`) in the Vercel project.
 
 ## Import the Notion board
 
 1. In Notion, create an internal integration and share the Pepe + Alex Kanban
    with it.
-2. Run against the production database:
+2. Run against the production database (`vercel env pull` gives you the
+   database variables):
 
 ```bash
 NOTION_TOKEN=... npm run import:notion -- --dry-run

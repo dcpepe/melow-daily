@@ -5,7 +5,7 @@
  *   NOTION_TOKEN=secret_xxx npm run import:notion
  *   ...                     npm run import:notion -- --include-done
  *
- * Needs DATABASE_URL / DIRECT_URL (the app's database) and a Notion internal
+ * Needs POSTGRES_PRISMA_URL / POSTGRES_URL_NON_POOLING (the app's database) and a Notion internal
  * integration token with read access to the board (share the board with it).
  * Safe to re-run: cards already imported (matched by Notion page id) are skipped.
  */

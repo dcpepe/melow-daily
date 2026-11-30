@@ -3,7 +3,7 @@
  * (username + host only — never the password), so misconfigured or shadowed
  * environment variables are visible in the deploy log.
  */
-for (const key of ["DATABASE_URL", "DIRECT_URL"]) {
+for (const key of ["POSTGRES_PRISMA_URL", "POSTGRES_URL_NON_POOLING"]) {
   const value = process.env[key];
   if (!value) {
     console.log(`[env-check] ${key}: MISSING`);
