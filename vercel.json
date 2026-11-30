@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "regions": ["fra1"],
+  "buildCommand": "node scripts/check-db-env.js && prisma migrate deploy && prisma db seed && next build"
+}

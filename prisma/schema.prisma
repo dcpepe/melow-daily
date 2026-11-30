@@ -1,0 +1,119 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// A founder who can sign in. Created on first Google sign-in; only emails on
+// the ALLOWED_EMAILS list (and on the melow.ai domain) get in.
+model User {
+  id          String    @id @default(cuid())
+  email       String    @unique
+  name        String?
+  image       String?
+  timezone    String    @default("Europe/Madrid")
+  createdAt   DateTime  @default(now())
+  lastLoginAt DateTime?
+
+  ownedTasks   Task[]         @relation("TaskOwners")
+  createdTasks Task[]         @relation("TaskCreator")
+  comments     TaskComment[]
+  activity     TaskActivity[]
+}
+
+// Board columns. Seeded from the old Notion statuses so the import maps 1:1.
+model BoardColumn {
+  id        String  @id @default(cuid())
+  key       String  @unique // inbox | todo | doing | waiting | review | done
+  name      String
+  sortOrder Int
+  isDone    Boolean @default(false)
+  tasks     Task[]
+}
+
+enum Priority {
+  P0
+  P1
+  P2
+}
+
+enum TaskSource {
+  MANUAL
+  NOTION
+  CALL
+  EMAIL
+  PROPOSAL
+}
+
+model Task {
+  id          String      @id @default(cuid())
+  title       String
+  description String      @default("")
+  columnId    String
+  column      BoardColumn @relation(fields: [columnId], references: [id])
+  sortOrder   Float       @default(0)
+  priority    Priority?
+  dueDate     DateTime?   @db.Date
+  startDate   DateTime?   @db.Date
+  tags        String[]    @default([])
+  company     String?
+  links       String[]    @default([])
+  owners      User[]      @relation("TaskOwners")
+  createdById String?
+  createdBy   User?       @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  source      TaskSource  @default(MANUAL)
+  sourceUrl   String?
+  notionPageId String?    @unique
+  completedAt DateTime?
+  archivedAt  DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  checklist ChecklistItem[]
+  comments  TaskComment[]
+  activity  TaskActivity[]
+
+  @@index([columnId, sortOrder])
+}
+
+model ChecklistItem {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  text      String
+  done      Boolean  @default(false)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([taskId])
+}
+
+model TaskComment {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id])
+  body      String
+  createdAt DateTime @default(now())
+
+  @@index([taskId, createdAt])
+}
+
+// Every change to a task, for the history list in the editor.
+model TaskActivity {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  detail    String?
+  createdAt DateTime @default(now())
+
+  @@index([taskId, createdAt])
+}
