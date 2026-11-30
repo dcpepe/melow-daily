@@ -20,6 +20,8 @@ Spec: the Melow Daily build brief (claude.ai/artifact/NEtoWYv23RgmVV5bwovQTY).
   Access = `ALLOWED_DOMAIN` + `ALLOWED_EMAILS`, re-checked on every request.
 - Schema changes: edit `prisma/schema.prisma`, add a migration (`npx prisma migrate dev`),
   never edit an applied migration. Vercel runs `prisma migrate deploy && prisma db seed`.
+- Every new table needs `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` in its migration:
+  Supabase exposes the public schema over its REST API, and the app only uses Prisma.
 
 ## Before pushing
 
