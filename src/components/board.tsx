@@ -24,7 +24,8 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { BoardColumnData, BoardData, BoardTask, Owner } from "@/lib/board";
-import { moveTask } from "@/lib/actions/tasks";
+import { clearDone, completeTask, moveTask, reopenTask, restoreTasks } from "@/lib/actions/tasks";
+import { useUndo } from "./undo";
 import { DuePill, firstName, initials } from "./ui";
 import { QuickAdd } from "./quick-add";
 import { TaskPanel } from "./task-panel";
@@ -48,6 +49,7 @@ export function Board({ data, meId, todayYmd }: { data: BoardData; meId: string;
   const [openId, setOpenId] = useState<string | null>(null);
   const [owner, setOwner] = useState<string>("all"); // all | user id | none
   const [error, setError] = useState<string | null>(null);
+  const showUndo = useUndo();
 
   // New server data replaces local order, except mid-drag.
   if (data !== base && !activeId) {
@@ -68,7 +70,9 @@ export function Board({ data, meId, todayYmd }: { data: BoardData; meId: string;
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
   );
 
   const visible = (id: string) => {
@@ -79,8 +83,7 @@ export function Board({ data, meId, todayYmd }: { data: BoardData; meId: string;
     return t.ownerIds.includes(owner);
   };
 
-  const findContainer = (id: string) =>
-    id in items ? id : Object.keys(items).find((k) => items[k].includes(id));
+  const findContainer = (id: string) => (id in items ? id : Object.keys(items).find((k) => items[k].includes(id)));
 
   function onDragStart(e: DragStartEvent) {
     setActiveId(String(e.active.id));
@@ -132,6 +135,56 @@ export function Board({ data, meId, todayYmd }: { data: BoardData; meId: string;
     });
   }
 
+  const doneCol = data.columns.find((c) => c.isDone);
+
+  /** Circle on a card: done, or (in Done) back to To do. Both can be undone. */
+  function toggleDone(id: string) {
+    const t = byId.get(id);
+    const from = findContainer(id);
+    if (!t || !from || !doneCol) return;
+    const toDone = from !== doneCol.id;
+    const todoCol = data.columns.find((c) => c.key === "todo");
+    const to = toDone ? doneCol.id : (todoCol?.id ?? from);
+    setItems((prev) => ({
+      ...prev,
+      [from]: prev[from].filter((x) => x !== id),
+      [to]: [id, ...prev[to].filter((x) => x !== id)],
+    }));
+    startTransition(async () => {
+      try {
+        if (toDone) {
+          const before = await completeTask(id);
+          showUndo(`Done: ${t.title}`, () => reopenTask(id, before));
+        } else {
+          const before = { columnId: t.columnId, sortOrder: t.sortOrder };
+          await reopenTask(id);
+          showUndo(`Moved back to To do: ${t.title}`, () => reopenTask(id, before));
+        }
+        setError(null);
+      } catch {
+        setError("Could not save that. The board was reloaded.");
+      }
+      router.refresh();
+    });
+  }
+
+  function onClearDone() {
+    startTransition(async () => {
+      try {
+        const ids = await clearDone();
+        if (ids.length) {
+          showUndo(`Cleared ${ids.length} done ${ids.length === 1 ? "task" : "tasks"}. Find them in Archive.`, () =>
+            restoreTasks(ids),
+          );
+        }
+        setError(null);
+      } catch {
+        setError("Could not clear Done. Try again.");
+      }
+      router.refresh();
+    });
+  }
+
   const active = activeId ? byId.get(activeId) : null;
 
   return (
@@ -142,13 +195,17 @@ export function Board({ data, meId, todayYmd }: { data: BoardData; meId: string;
           <p className="mt-1 text-muted">Drag cards between columns. Click a card to open it.</p>
         </div>
         <div role="group" aria-label="Filter by owner" className="flex flex-wrap gap-1.5">
-          <FilterChip on={owner === "all"} onClick={() => setOwner("all")}>All</FilterChip>
+          <FilterChip on={owner === "all"} onClick={() => setOwner("all")}>
+            All
+          </FilterChip>
           {people.map((p) => (
             <FilterChip key={p.id} on={owner === p.id} onClick={() => setOwner(p.id)}>
               {p.id === meId ? "Me" : firstName(p)}
             </FilterChip>
           ))}
-          <FilterChip on={owner === "none"} onClick={() => setOwner("none")}>Unassigned</FilterChip>
+          <FilterChip on={owner === "none"} onClick={() => setOwner("none")}>
+            Unassigned
+          </FilterChip>
         </div>
       </div>
 
@@ -190,6 +247,8 @@ export function Board({ data, meId, todayYmd }: { data: BoardData; meId: string;
                 todayYmd={todayYmd}
                 openId={openId}
                 onOpen={setOpenId}
+                onToggleDone={toggleDone}
+                onClear={c.isDone ? onClearDone : undefined}
               />
             ))}
           </div>
@@ -238,6 +297,8 @@ function Column({
   todayYmd,
   openId,
   onOpen,
+  onToggleDone,
+  onClear,
 }: {
   column: BoardColumnData;
   ids: string[];
@@ -246,6 +307,8 @@ function Column({
   todayYmd: string;
   openId: string | null;
   onOpen: (id: string) => void;
+  onToggleDone: (id: string) => void;
+  onClear?: () => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: column.id });
   return (
@@ -257,9 +320,21 @@ function Column({
         (isOver ? "border-gold-line bg-[#fbf8f2]" : "border-line bg-panel")
       }
     >
-      <div className="flex justify-between px-1 pt-0.5 pb-1">
+      <div className="flex items-baseline justify-between gap-2 px-1 pt-0.5 pb-1">
         <span className="font-bold">{column.name}</span>
-        <span className="text-muted">{ids.length}</span>
+        <span className="flex items-baseline gap-2.5">
+          {onClear && ids.length > 0 && (
+            <button
+              type="button"
+              onClick={onClear}
+              title="Move every task in Done to the Archive"
+              className="text-[13px] text-muted underline hover:text-ink"
+            >
+              Clear
+            </button>
+          )}
+          <span className="text-muted">{ids.length}</span>
+        </span>
       </div>
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
         {ids.map((id) => {
@@ -271,8 +346,9 @@ function Column({
               people={people}
               todayYmd={todayYmd}
               selected={openId === id}
-              dim={column.isDone}
+              done={column.isDone}
               onOpen={() => onOpen(id)}
+              onToggleDone={() => onToggleDone(id)}
             />
           ) : null;
         })}
@@ -286,34 +362,58 @@ function SortableCard({
   people,
   todayYmd,
   selected,
-  dim,
+  done,
   onOpen,
+  onToggleDone,
 }: {
   task: BoardTask;
   people: Owner[];
   todayYmd: string;
   selected: boolean;
-  dim: boolean;
+  done: boolean;
   onOpen: () => void;
+  onToggleDone: () => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
   return (
     <div
       ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.35 : undefined }}
+      className="relative"
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        opacity: isDragging ? 0.35 : undefined,
+      }}
     >
+      {/* A sibling of the card, not inside it, so a click never starts a drag or opens the card. */}
+      <button
+        type="button"
+        aria-label={done ? `Move "${task.title}" back to To do` : `Mark "${task.title}" done`}
+        title={done ? "Not done" : "Mark done"}
+        onClick={onToggleDone}
+        className={
+          "absolute top-[11px] left-[10px] z-[1] grid h-[18px] w-[18px] place-items-center rounded-full " +
+          (done ? "border border-gold bg-gold text-white" : "border-[1.5px] border-gold bg-white hover:bg-gold-bg")
+        }
+      >
+        {done && (
+          <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+            <path d="M2.5 6.2l2.3 2.3 4.7-5" />
+          </svg>
+        )}
+      </button>
       <button
         type="button"
         {...attributes}
         {...listeners}
         onClick={onOpen}
         className={
-          "block w-full cursor-grab rounded-lg bg-white px-[11px] py-2.5 text-left shadow-[0_1px_1px_rgba(0,0,0,0.04)] " +
+          "block w-full cursor-grab rounded-lg bg-white py-2.5 pr-[11px] pl-[36px] text-left shadow-[0_1px_1px_rgba(0,0,0,0.04)] " +
           (selected ? "border-2 border-gold " : "border border-line hover:border-line-2 ") +
-          (dim ? "opacity-60" : "")
+          (done ? "text-muted" : "")
         }
       >
-        <CardBody task={task} people={people} todayYmd={todayYmd} />
+        <CardBody task={task} people={people} todayYmd={todayYmd} done={done} />
       </button>
     </div>
   );
@@ -324,16 +424,24 @@ function CardBody({
   people,
   todayYmd,
   lifted,
+  done,
 }: {
   task: BoardTask;
   people: Owner[];
   todayYmd: string;
   lifted?: boolean;
+  done?: boolean;
 }) {
   const owners = task.ownerIds.map((id) => people.find((p) => p.id === id)).filter(Boolean) as Owner[];
   const body = (
     <>
-      <span className="block text-[14px] font-bold text-ink">{task.title}</span>
+      <span
+        className={
+          "block text-[14px] font-bold " + (done ? "text-muted line-through decoration-[#c9c9c4]" : "text-ink")
+        }
+      >
+        {task.title}
+      </span>
       <span className="mt-2 flex flex-wrap items-center gap-[5px]">
         {owners.map((o) => (
           <span
@@ -344,7 +452,7 @@ function CardBody({
             {initials(o)}
           </span>
         ))}
-        {task.dueDate && <DuePill due={task.dueDate} todayYmd={todayYmd} />}
+        {task.dueDate && !done && <DuePill due={task.dueDate} todayYmd={todayYmd} />}
         {task.priority && (
           <span className="rounded border border-line px-[5px] text-[12px] text-[#333]">{task.priority}</span>
         )}

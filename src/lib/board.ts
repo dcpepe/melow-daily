@@ -78,6 +78,7 @@ export type TaskDetail = {
   source: string;
   sourceUrl: string | null;
   createdAt: string;
+  archivedAt: string | null;
   checklist: { id: string; text: string; done: boolean }[];
   comments: { id: string; body: string; author: string; createdAt: string }[];
   activity: { id: string; action: string; detail: string | null; who: string | null; createdAt: string }[];
@@ -114,6 +115,7 @@ export async function getTaskDetail(id: string): Promise<TaskDetail | null> {
     source: t.source,
     sourceUrl: t.sourceUrl,
     createdAt: t.createdAt.toISOString(),
+    archivedAt: t.archivedAt?.toISOString() ?? null,
     checklist: t.checklist.map((c) => ({ id: c.id, text: c.text, done: c.done })),
     comments: t.comments.map((c) => ({
       id: c.id,
@@ -129,4 +131,35 @@ export async function getTaskDetail(id: string): Promise<TaskDetail | null> {
       createdAt: a.createdAt.toISOString(),
     })),
   };
+}
+
+export type ArchivedTask = {
+  id: string;
+  title: string;
+  columnName: string;
+  wasDone: boolean;
+  archivedAt: string;
+  ownerIds: string[];
+  tags: string[];
+  company: string | null;
+};
+
+/** Archived tasks, most recently archived first. */
+export async function getArchive(): Promise<ArchivedTask[]> {
+  const tasks = await db.task.findMany({
+    where: { archivedAt: { not: null } },
+    orderBy: { archivedAt: "desc" },
+    take: 500,
+    include: { column: true, owners: { select: { id: true } } },
+  });
+  return tasks.map((t) => ({
+    id: t.id,
+    title: t.title,
+    columnName: t.column.name,
+    wasDone: t.column.isDone,
+    archivedAt: t.archivedAt!.toISOString(),
+    ownerIds: t.owners.map((o) => o.id),
+    tags: t.tags,
+    company: t.company,
+  }));
 }

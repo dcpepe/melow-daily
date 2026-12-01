@@ -190,11 +190,103 @@ export async function updateTask(id: string, patch: TaskPatch) {
   revalidatePath("/board");
 }
 
+function revalidateAll() {
+  revalidatePath("/board");
+  revalidatePath("/today");
+  revalidatePath("/archive");
+}
+
+/** Where a task sat before a change, so Undo can put it back exactly. */
+export type TaskPlace = { columnId: string; sortOrder: number };
+
+/** Moves a task to the top of Done. Returns where it was, for Undo. */
+export async function completeTask(id: string): Promise<TaskPlace> {
+  const user = await requireUser();
+  const [task, done] = await Promise.all([
+    db.task.findUniqueOrThrow({ where: { id }, include: { column: true } }),
+    db.boardColumn.findFirstOrThrow({ where: { isDone: true }, orderBy: { sortOrder: "asc" } }),
+  ]);
+  const before = { columnId: task.columnId, sortOrder: task.sortOrder };
+  if (task.column.isDone) return before;
+  const top = await db.task.findFirst({
+    where: { columnId: done.id, archivedAt: null },
+    orderBy: { sortOrder: "asc" },
+    select: { sortOrder: true },
+  });
+  await db.task.update({
+    where: { id },
+    data: { columnId: done.id, sortOrder: top ? top.sortOrder - GAP : GAP, completedAt: new Date() },
+  });
+  await log(id, user.id, "Marked done", `from ${task.column.name}`);
+  revalidateAll();
+  return before;
+}
+
+/**
+ * Takes a task out of Done. With `place` (Undo) it goes back exactly where it
+ * was; without, to the top of To do.
+ */
+export async function reopenTask(id: string, place?: TaskPlace) {
+  const user = await requireUser();
+  const task = await db.task.findUniqueOrThrow({ where: { id }, include: { column: true } });
+  let target: { columnId: string; sortOrder: number };
+  if (place) {
+    await columnById(place.columnId);
+    target = { columnId: place.columnId, sortOrder: Number(place.sortOrder) };
+  } else {
+    const todo = await db.boardColumn.findUniqueOrThrow({ where: { key: "todo" } });
+    const top = await db.task.findFirst({
+      where: { columnId: todo.id, archivedAt: null },
+      orderBy: { sortOrder: "asc" },
+      select: { sortOrder: true },
+    });
+    target = { columnId: todo.id, sortOrder: top ? top.sortOrder - GAP : GAP };
+  }
+  const column = await columnById(target.columnId);
+  await db.task.update({
+    where: { id },
+    data: { ...target, completedAt: column.isDone ? (task.completedAt ?? new Date()) : null },
+  });
+  await log(id, user.id, place ? "Done undone" : "Reopened", `to ${column.name}`);
+  revalidateAll();
+}
+
 export async function archiveTask(id: string) {
   const user = await requireUser();
   await db.task.update({ where: { id }, data: { archivedAt: new Date() } });
   await log(id, user.id, "Archived");
-  revalidatePath("/board");
+  revalidateAll();
+}
+
+/** Brings archived tasks back to the column they were in. */
+export async function restoreTasks(ids: string[]) {
+  const user = await requireUser();
+  const list = cleanList(ids, 500, 40);
+  const res = await db.task.updateMany({ where: { id: { in: list }, archivedAt: { not: null } }, data: { archivedAt: null } });
+  if (res.count) {
+    await db.taskActivity.createMany({
+      data: list.map((taskId) => ({ taskId, userId: user.id, action: "Restored from the archive", detail: null })),
+    });
+  }
+  revalidateAll();
+  return res.count;
+}
+
+/** "Clear" on the Done column: archives every task in Done. Returns their ids, for Undo. */
+export async function clearDone() {
+  const user = await requireUser();
+  const tasks = await db.task.findMany({
+    where: { archivedAt: null, column: { isDone: true } },
+    select: { id: true },
+  });
+  const ids = tasks.map((t) => t.id);
+  if (!ids.length) return ids;
+  await db.task.updateMany({ where: { id: { in: ids } }, data: { archivedAt: new Date() } });
+  await db.taskActivity.createMany({
+    data: ids.map((taskId) => ({ taskId, userId: user.id, action: "Archived", detail: "cleared from Done" })),
+  });
+  revalidateAll();
+  return ids;
 }
 
 export async function addChecklistItem(taskId: string, text: string) {
