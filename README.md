@@ -17,7 +17,8 @@ screens follow the [clickable prototype](https://claude.ai/artifact/FZJzw2LRVR8y
   priority, tags, company, checklist, links, comments and full history.
 - One-time import of the Pepe + Alex Notion board.
 
-Phase 2 adds Google Calendar, Granola, Gmail and proposed tasks; see the brief.
+Phase 2 adds Google Calendar and tasks Claude proposes from Granola calls (set `ANTHROPIC_API_KEY`,
+then "Connect Granola" on Today); Gmail and "Do it" drafts come next. See the brief.
 
 ## Stack
 

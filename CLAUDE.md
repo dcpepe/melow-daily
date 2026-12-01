@@ -5,8 +5,8 @@ Supabase Postgres (project `melow-daily`, eu-central-1), deployed on Vercel (`fr
 Spec: the Melow Daily build brief (claude.ai/artifact/NEtoWYv23RgmVV5bwovQTY).
 
 - Phase 1 (shipped): Google sign-in, kanban board, task editor, quick add, Notion import.
-- Phase 2 (in progress): Google Calendar sync + Today view (done); next Granola + Gmail,
-  Claude-proposed tasks with accept/edit/deny, "Do it" drafts. Nothing is ever sent without a click.
+- Phase 2 (in progress): Google Calendar sync + Today view (done); Granola proposals with
+  accept/edit/deny (done); next "Do it" drafts and Gmail. Nothing is ever sent without a click.
 
 ## Conventions
 
@@ -27,6 +27,15 @@ Spec: the Melow Daily build brief (claude.ai/artifact/NEtoWYv23RgmVV5bwovQTY).
 - Google tokens are encrypted with `TOKEN_ENCRYPTION_KEY` (`src/lib/token-crypto.ts`).
   Calendar sync (`src/lib/calendar-sync.ts`) runs on Today load when older than 5 min and on Refresh;
   `GOOGLE_CALENDAR_API_BASE` points it at a fake API for local end-to-end tests.
+- Granola proposals: each user connects Granola over MCP ("Connect Granola" on Today; OAuth with
+  dynamic client registration via `@modelcontextprotocol/sdk`, sign-in stored encrypted in
+  `GranolaConnection`, `src/lib/granola-auth.ts`). Works on every Granola plan; no API key.
+  `src/lib/granola-mcp.ts` calls `search_meetings` / `get_meetings`; `src/lib/granola-parse.ts`
+  parses their XML-like text. `src/lib/granola-sync.ts` runs via `after()` on Today load (5 min
+  staleness, last 3 days, at most 2 notes read by Claude per run, each note once, claimed atomically).
+  Prompt + Zod schema in `src/lib/proposal-extract.ts`; actions in `src/lib/actions/proposals.ts`;
+  denials feed back into the prompt. `GRANOLA_MCP_URL` and `ANTHROPIC_BASE_URL` point at fakes for
+  local end-to-end tests.
 - Every new table needs `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` in its migration:
   Supabase exposes the public schema over its REST API, and the app only uses Prisma.
 

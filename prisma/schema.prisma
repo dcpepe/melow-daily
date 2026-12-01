@@ -20,12 +20,15 @@ model User {
   createdAt   DateTime  @default(now())
   lastLoginAt DateTime?
 
-  ownedTasks   Task[]          @relation("TaskOwners")
-  createdTasks Task[]          @relation("TaskCreator")
+  ownedTasks   Task[]             @relation("TaskOwners")
+  createdTasks Task[]             @relation("TaskCreator")
   comments     TaskComment[]
   activity     TaskActivity[]
   connections  Connection[]
   events       CalendarEvent[]
+  granola      GranolaConnection?
+  granolaNotes GranolaNote[]
+  proposals    Proposal[]
 }
 
 // A user's link to an outside account (phase 2: Google Calendar). Tokens are
@@ -161,4 +164,81 @@ model TaskActivity {
   createdAt DateTime @default(now())
 
   @@index([taskId, createdAt])
+}
+
+// Last run of a background job (e.g. "granola"), so page loads don't re-run it.
+// A user's Granola sign-in over MCP (OAuth). `authEnc` is an encrypted JSON
+// blob: registered client, tokens, PKCE verifier and state (src/lib/granola-auth.ts).
+model GranolaConnection {
+  userId        String    @id
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  authEnc       String
+  status        String    @default("pending") // pending | active | needs_reconnect
+  lastSyncedAt  DateTime?
+  lastSyncError String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+// A Granola meeting note, filed under the Melow Daily user who owns it.
+// Claude reads each note once (processedAt) and proposes tasks from it.
+// A Granola meeting note as one user sees it, read by Claude once.
+model GranolaNote {
+  id              String     @id @default(cuid())
+  granolaId       String // e.g. not_1d3tmYTlCICgjy
+  userId          String
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title           String
+  webUrl          String?
+  meetingAt       DateTime // calendar start when known, else note creation
+  noteUpdatedAt   DateTime
+  attendees       Json       @default("[]") // [{ name, email }]
+  content         String     @default("") // the note as Granola MCP returns it: summary + private notes
+  processedAt     DateTime?
+  claimedAt       DateTime? // set while a run is reading this note with Claude
+  extractAttempts Int        @default(0)
+  lastError       String?
+  proposals       Proposal[]
+
+  @@unique([userId, granolaId])
+  @@index([userId, meetingAt])
+}
+
+enum ProposalStatus {
+  PROPOSED
+  ACCEPTED
+  DENIED
+}
+
+enum ProposalAction {
+  EMAIL
+  MEETING
+  ATTIO
+  NONE
+}
+
+// A task Claude proposed from a call. Nothing reaches the board until the
+// user accepts it; denials (with a reason) feed back into later prompts.
+model Proposal {
+  id         String         @id @default(cuid())
+  userId     String
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  noteId     String
+  note       GranolaNote    @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  title      String
+  reason     String
+  recipient  String?
+  company    String?
+  dueDate    DateTime?      @db.Date
+  ownerHint  String?
+  tag        String?
+  action     ProposalAction @default(NONE)
+  confidence Int
+  status     ProposalStatus @default(PROPOSED)
+  denyReason String?
+  taskId     String?
+  createdAt  DateTime       @default(now())
+  decidedAt  DateTime?
+
+  @@index([userId, status])
 }
