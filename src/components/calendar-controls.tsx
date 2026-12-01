@@ -10,11 +10,8 @@ export function CalendarControls({ syncedAt }: { syncedAt: string | null }) {
   const [error, setError] = useState<string | null>(null);
 
   return (
-    <div className="flex flex-wrap items-center gap-3 text-[13px] text-muted">
-      <span>
-        <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-ok" aria-hidden="true" />
-        Google Calendar{syncedAt ? `, synced ${syncedAt}` : ""}
-      </span>
+    <div className="flex flex-wrap items-center gap-2.5 text-[13px] text-muted">
+      {syncedAt && <span>Synced {syncedAt}</span>}
       <button
         type="button"
         disabled={pending}
@@ -24,7 +21,7 @@ export function CalendarControls({ syncedAt }: { syncedAt: string | null }) {
             setError(r.status === "error" ? "Refresh failed. Try again in a minute." : null);
           })
         }
-        className="rounded-lg border border-line-2 px-2.5 py-1 text-ink disabled:opacity-50"
+        className="underline hover:text-ink disabled:no-underline"
       >
         {pending ? "Refreshing…" : "Refresh"}
       </button>

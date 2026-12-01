@@ -13,7 +13,10 @@ Spec: the Melow Daily build brief (claude.ai/artifact/NEtoWYv23RgmVV5bwovQTY).
 - White UI, Arial, muted gold `#B89A5E` as the only accent (tokens in `src/app/globals.css`).
   No em dashes in UI copy.
 - Due dates are calendar days: Postgres `DATE`, passed as `YYYY-MM-DD` strings
-  (`src/lib/dates.ts`). "Today" is computed on the server in the user's time zone.
+  (`src/lib/dates.ts`). "Today" is computed on the server in the user's time zone, which follows
+  the browser (`src/components/timezone-sync.tsx` updates `User.timezone` when you travel).
+- Today page: left column = Now/Next meeting, Today (Doing today + due today), Left behind
+  (overdue), To review; right column = Schedule (agenda list) and Coming up (due in 7 days).
 - Every mutation lives in `src/lib/actions/tasks.ts`: check the session, validate,
   write one `TaskActivity` row, `revalidatePath("/board")`.
 - Closing tasks: the circle on a card, "Mark done" in the task panel and the tick on Today all call
@@ -37,8 +40,9 @@ Spec: the Melow Daily build brief (claude.ai/artifact/NEtoWYv23RgmVV5bwovQTY).
   `src/lib/granola-mcp.ts` calls `search_meetings` / `get_meetings`; `src/lib/granola-parse.ts`
   parses their XML-like text. `src/lib/granola-sync.ts` runs via `after()` on Today load (5 min
   staleness, last 3 days, at most 2 notes read by Claude per run, each note once, claimed atomically).
-  Prompt + Zod schema in `src/lib/proposal-extract.ts`; actions in `src/lib/actions/proposals.ts`;
-  denials feed back into the prompt. `GRANOLA_MCP_URL` and `ANTHROPIC_BASE_URL` point at fakes for
+  Prompt + Zod schema in `src/lib/proposal-extract.ts` (confidence 70+, at most 3 per call, open
+  tasks passed in to avoid duplicates); actions in `src/lib/actions/proposals.ts`; single denials
+  feed back into the prompt ("Dismiss all" does not). The review list shows calls from the last 3 days. `GRANOLA_MCP_URL` and `ANTHROPIC_BASE_URL` point at fakes for
   local end-to-end tests.
 - Every new table needs `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` in its migration:
   Supabase exposes the public schema over its REST API, and the app only uses Prisma.

@@ -35,18 +35,36 @@ export type NoteInput = {
   content: string; // Granola's summary and the owner's private notes
 };
 
+/** Proposals below this confidence are dropped; at most this many per call. */
+export const MIN_CONFIDENCE = 70;
+export const MAX_PER_CALL = 3;
+
 export type PromptContext = {
   userName: string; // the founder who reviews these proposals
   teammates: string[]; // first names of other Melow Daily users
   today: string; // YYYY-MM-DD
   recentDenials: { title: string; reason: string }[];
+  openTasks: string[]; // titles already on the board or waiting for review
 };
 
-export const SYSTEM_PROMPT = `You turn meeting notes into proposed tasks for a founder of Melow, an AI data platform company. The founder reviews every proposal and accepts, edits or denies it, so propose only what is worth their review.
+export const SYSTEM_PROMPT = `You turn meeting notes into proposed tasks for a founder of Melow, an AI data platform company. The founder reviews every proposal, and a crowded review list costs them time, so propose only what they would clearly put on their to-do list.
 
-Propose tasks the founder owns, and tasks owned by their teammates listed below when the founder would want to track them. Skip work owned by other Melow colleagues who are not listed. Propose a task when someone on the Melow side committed to do something, or when an obvious follow-up is owed to someone outside Melow (for example sending a recap or the materials discussed after an external call). Do not propose tasks that someone outside Melow owes Melow, general discussion points, things already done during the call, or vague ideas without a clear next action. Internal stand-ups rarely produce tasks for the founder.
+Propose a task only when:
+- the founder (owner "me") or a listed teammate explicitly committed to a concrete next step, or
+- a clear follow-up is owed to someone outside Melow after an external call (for example sending the recap or the materials promised).
 
-Notes can be in Spanish or English; always write titles in English, starting with a verb, specific enough to act on without opening the notes (name the person or company). Never put pricing in a title. Resolve relative dates such as "Friday" or "next week" against the meeting date. Usually 0 to 6 tasks per call; return an empty list when nothing qualifies.
+Do not propose:
+- preparing for, joining or attending a meeting that is already scheduled
+- work owned by Melow colleagues who are not listed as teammates, or by people outside Melow
+- things done during the call, general discussion points, ideas, or risks
+- anything already on the board or waiting for review (listed below), even if worded differently
+- several small steps toward the same outcome: merge them into one task
+
+Internal calls (only Melow people) usually produce nothing for the founder. Return at most 3 tasks per call, the most important first, and return an empty list when nothing qualifies. That is the normal result for many calls.
+
+Notes can be in Spanish or English; always write titles in English, starting with a verb, specific enough to act on without opening the notes (name the person or company). Never put pricing in a title. Resolve relative dates such as "Friday" or "next week" against the meeting date.
+
+Confidence: 90+ for an explicit commitment with an owner, 70 to 89 for a clear but implied follow-up, below 70 for anything you are unsure about (those are dropped).
 
 The founder has denied some earlier proposals. Treat those denials as preferences and avoid proposing similar things.`;
 
@@ -61,6 +79,9 @@ export function buildPrompt(note: NoteInput, ctx: PromptContext) {
 
 Recent proposals the founder denied:
 ${denials}
+
+Already on the board or waiting for review (do not propose these again):
+${ctx.openTasks.length ? ctx.openTasks.slice(0, 80).map((t) => `- ${t}`).join("\n") : "- nothing"}
 
 <meeting date="${note.date}">
 <title>${note.title}</title>
@@ -81,8 +102,9 @@ export function cleanProposals(tasks: ProposedTask[]) {
       due_date: t.due_date && /^\d{4}-\d{2}-\d{2}$/.test(t.due_date) ? t.due_date : null,
       confidence: Math.max(0, Math.min(100, Math.round(t.confidence))),
     }))
-    .filter((t) => t.title.length > 0)
-    .slice(0, 10);
+    .filter((t) => t.title.length > 0 && t.confidence >= MIN_CONFIDENCE)
+    .sort((a, b) => b.confidence - a.confidence)
+    .slice(0, MAX_PER_CALL);
 }
 
 export type ExtractResult =

@@ -92,14 +92,45 @@ export async function denyProposal(id: string, reason: string) {
   revalidatePath("/today");
 }
 
-/** Undo a deny from the feed (only while still denied). */
-export async function restoreProposal(id: string) {
+/** "Dismiss all" on a call: denies every open proposal from it at once. */
+export async function dismissProposals(ids: string[]) {
   const user = await requireUser();
   await db.proposal.updateMany({
-    where: { id, userId: user.id, status: "DENIED" },
+    where: { id: { in: ids.slice(0, 50) }, userId: user.id, status: "PROPOSED" },
+    // A bulk dismiss says little about each item, so it is not fed back to Claude as a preference.
+    data: { status: "DENIED", denyReason: "Dismissed with the call", decidedAt: new Date() },
+  });
+  revalidatePath("/today");
+}
+
+/** Undo a deny or a dismiss (only while still denied). */
+export async function restoreProposals(ids: string[]) {
+  const user = await requireUser();
+  await db.proposal.updateMany({
+    where: { id: { in: ids.slice(0, 50) }, userId: user.id, status: "DENIED" },
     data: { status: "PROPOSED", denyReason: null, decidedAt: null },
   });
   revalidatePath("/today");
+}
+
+export async function restoreProposal(id: string) {
+  return restoreProposals([id]);
+}
+
+/** Undo an accept: the new task goes to the archive and the proposal is back for review. */
+export async function undoAccept(id: string) {
+  const user = await requireUser();
+  const p = await db.proposal.findUnique({ where: { id } });
+  if (!p || p.userId !== user.id || p.status !== "ACCEPTED") return;
+  await db.$transaction(async (tx) => {
+    if (p.taskId) {
+      await tx.task.update({ where: { id: p.taskId }, data: { archivedAt: new Date() } });
+      await tx.taskActivity.create({ data: { taskId: p.taskId, userId: user.id, action: "Archived", detail: "accept undone" } });
+    }
+    await tx.proposal.update({ where: { id }, data: { status: "PROPOSED", taskId: null, decidedAt: null } });
+  });
+  revalidatePath("/today");
+  revalidatePath("/board");
 }
 
 /** "Check Granola": pull now; reading notes continues after the response. */

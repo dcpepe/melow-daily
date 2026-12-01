@@ -102,14 +102,21 @@ async function extractPending(userId: string) {
     if (claim.count !== 1) continue;
 
     const tz = note.user.timezone;
-    const [teammates, denials] = await Promise.all([
+    const [teammates, denials, openTasks, pendingProposals] = await Promise.all([
       db.user.findMany({ where: { id: { not: userId } }, select: { name: true, email: true } }),
       db.proposal.findMany({
-        where: { userId, status: "DENIED" },
+        where: { userId, status: "DENIED", NOT: { denyReason: "Dismissed with the call" } },
         orderBy: { decidedAt: "desc" },
         take: 15,
         select: { title: true, denyReason: true },
       }),
+      db.task.findMany({
+        where: { archivedAt: null, column: { isDone: false }, OR: [{ owners: { some: { id: userId } } }, { owners: { none: {} } }] },
+        orderBy: { updatedAt: "desc" },
+        take: 60,
+        select: { title: true },
+      }),
+      db.proposal.findMany({ where: { userId, status: "PROPOSED" }, orderBy: { createdAt: "desc" }, take: 30, select: { title: true } }),
     ]);
     const input: NoteInput = {
       title: note.title,
@@ -123,6 +130,7 @@ async function extractPending(userId: string) {
         teammates: teammates.map((t) => t.name?.split(/\s+/)[0] || t.email.split("@")[0]),
         today: ymdInZone(new Date(), tz),
         recentDenials: denials.map((d) => ({ title: d.title, reason: d.denyReason || "no reason given" })),
+        openTasks: [...pendingProposals, ...openTasks].map((t) => t.title),
       });
       if (result.status === "unparsed") throw new Error("Claude returned no parseable proposals");
       const tasks = result.status === "ok" ? result.tasks : [];
