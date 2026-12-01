@@ -5,8 +5,8 @@ Supabase Postgres (project `melow-daily`, eu-central-1), deployed on Vercel (`fr
 Spec: the Melow Daily build brief (claude.ai/artifact/NEtoWYv23RgmVV5bwovQTY).
 
 - Phase 1 (shipped): Google sign-in, kanban board, task editor, quick add, Notion import.
-- Phase 2 (next): Google Calendar + Granola + Gmail sync, Claude-proposed tasks
-  with accept/edit/deny, "Do it" drafts. Nothing is ever sent without a click.
+- Phase 2 (in progress): Google Calendar sync + Today view (done); next Granola + Gmail,
+  Claude-proposed tasks with accept/edit/deny, "Do it" drafts. Nothing is ever sent without a click.
 
 ## Conventions
 
@@ -19,7 +19,12 @@ Spec: the Melow Daily build brief (claude.ai/artifact/NEtoWYv23RgmVV5bwovQTY).
 - Auth is ours, no library: `src/lib/google.ts` (OIDC + PKCE) and `src/lib/session.ts`.
   Access = `ALLOWED_DOMAIN` + `ALLOWED_EMAILS`, re-checked on every request.
 - Schema changes: edit `prisma/schema.prisma`, add a migration (`npx prisma migrate dev`),
-  never edit an applied migration. Vercel runs `prisma migrate deploy && prisma db seed`.
+  never edit an applied migration. Only production deploys migrate and seed
+  (`scripts/migrate-if-production.mjs`); PR previews share the production database and
+  run against the schema already on main, so a preview of a schema PR can error until merged.
+- Google tokens are encrypted with `TOKEN_ENCRYPTION_KEY` (`src/lib/token-crypto.ts`).
+  Calendar sync (`src/lib/calendar-sync.ts`) runs on Today load when older than 5 min and on Refresh;
+  `GOOGLE_CALENDAR_API_BASE` points it at a fake API for local end-to-end tests.
 - Every new table needs `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` in its migration:
   Supabase exposes the public schema over its REST API, and the app only uses Prisma.
 

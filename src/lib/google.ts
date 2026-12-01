@@ -30,25 +30,39 @@ export async function pkceChallenge(verifier: string) {
   return base64url(new Uint8Array(digest));
 }
 
+export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
+
 export function buildAuthUrl(opts: {
   redirectUri: string;
   state: string;
   codeChallenge: string;
   hostedDomain: string;
+  /** Extra scopes beyond identity, e.g. CALENDAR_SCOPE. */
+  scopes?: string[];
+  /** Ask for a refresh token (calendar connect), not just sign-in. */
+  offline?: boolean;
+  loginHint?: string;
 }) {
   const { clientId } = googleConfig();
-  const url = new URL(AUTH_URL);
-  url.search = new URLSearchParams({
+  const params: Record<string, string> = {
     client_id: clientId,
     redirect_uri: opts.redirectUri,
     response_type: "code",
-    scope: "openid email profile",
+    scope: ["openid", "email", "profile", ...(opts.scopes ?? [])].join(" "),
     state: opts.state,
     code_challenge: opts.codeChallenge,
     code_challenge_method: "S256",
-    prompt: "select_account",
     hd: opts.hostedDomain,
-  }).toString();
+    // consent forces Google to return a refresh token every time we connect
+    prompt: opts.offline ? "consent" : "select_account",
+  };
+  if (opts.offline) {
+    params.access_type = "offline";
+    params.include_granted_scopes = "true";
+  }
+  if (opts.loginHint) params.login_hint = opts.loginHint;
+  const url = new URL(AUTH_URL);
+  url.search = new URLSearchParams(params).toString();
   return url.toString();
 }
 
@@ -58,11 +72,18 @@ export type GoogleIdentity = {
   picture: string | null;
 };
 
+export type GoogleTokens = {
+  accessToken: string;
+  expiresAt: Date;
+  refreshToken: string | null;
+  scopes: string[];
+};
+
 export async function exchangeCode(opts: {
   code: string;
   codeVerifier: string;
   redirectUri: string;
-}): Promise<GoogleIdentity> {
+}): Promise<GoogleIdentity & { tokens: GoogleTokens }> {
   const { clientId, clientSecret } = googleConfig();
   const res = await fetch(TOKEN_URL, {
     method: "POST",
@@ -79,7 +100,13 @@ export async function exchangeCode(opts: {
   if (!res.ok) {
     throw new Error(`Google token exchange failed (${res.status})`);
   }
-  const body = (await res.json()) as { id_token?: string };
+  const body = (await res.json()) as {
+    id_token?: string;
+    access_token?: string;
+    expires_in?: number;
+    refresh_token?: string;
+    scope?: string;
+  };
   if (!body.id_token) throw new Error("Google returned no id_token");
 
   // Verify the ID token's signature, issuer and audience before trusting it.
@@ -94,5 +121,52 @@ export async function exchangeCode(opts: {
     email: payload.email.toLowerCase(),
     name: typeof payload.name === "string" ? payload.name : null,
     picture: typeof payload.picture === "string" ? payload.picture : null,
+    tokens: {
+      accessToken: body.access_token ?? "",
+      expiresAt: new Date(Date.now() + (body.expires_in ?? 0) * 1000),
+      refreshToken: body.refresh_token ?? null,
+      scopes: (body.scope ?? "").split(" ").filter(Boolean),
+    },
   };
+}
+
+export class GoogleReconnectNeeded extends Error {}
+
+/** New access token from a stored refresh token. */
+export async function refreshAccessToken(refreshToken: string) {
+  const { clientId, clientSecret } = googleConfig();
+  const res = await fetch(TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+      grant_type: "refresh_token",
+    }),
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    access_token?: string;
+    expires_in?: number;
+    error?: string;
+  };
+  if (body.error === "invalid_grant") {
+    throw new GoogleReconnectNeeded("Google access was revoked or expired");
+  }
+  if (!res.ok || !body.access_token) {
+    throw new Error(`Google token refresh failed (${res.status})`);
+  }
+  return {
+    accessToken: body.access_token,
+    expiresAt: new Date(Date.now() + (body.expires_in ?? 3600) * 1000),
+  };
+}
+
+/** Best effort: tells Google to forget a token when the user disconnects. */
+export async function revokeToken(token: string) {
+  await fetch("https://oauth2.googleapis.com/revoke", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ token }),
+  }).catch(() => undefined);
 }

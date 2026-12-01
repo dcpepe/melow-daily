@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
   });
   await createSession(user.id);
 
-  const res = NextResponse.redirect(new URL("/board", req.nextUrl.origin));
+  const res = NextResponse.redirect(new URL("/today", req.nextUrl.origin));
   res.cookies.delete({ name: "melow_daily_oauth", path: "/api/auth/google" });
   return res;
 }
