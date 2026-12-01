@@ -16,6 +16,10 @@ Spec: the Melow Daily build brief (claude.ai/artifact/NEtoWYv23RgmVV5bwovQTY).
   (`src/lib/dates.ts`). "Today" is computed on the server in the user's time zone.
 - Every mutation lives in `src/lib/actions/tasks.ts`: check the session, validate,
   write one `TaskActivity` row, `revalidatePath("/board")`.
+- Closing tasks: the circle on a card, "Mark done" in the task panel and the tick on Today all call
+  `completeTask` (top of Done) and show the app-wide undo bar (`src/components/undo.tsx`, 6 s).
+  Done tasks stay in Done until "Clear" on the Done column archives them. Archived tasks are never
+  deleted: `/archive` lists them with search and Restore (back to the column they were in).
 - Auth is ours, no library: `src/lib/google.ts` (OIDC + PKCE) and `src/lib/session.ts`.
   Access = `ALLOWED_DOMAIN` + `ALLOWED_EMAILS`, re-checked on every request.
 - Schema changes: edit `prisma/schema.prisma`, add a migration (`npx prisma migrate dev`),

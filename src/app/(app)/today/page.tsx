@@ -41,7 +41,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
 
   const now = new Date();
   const todayYmd = ymdInZone(now, tz);
-  const [conn, rawEvents, doingTasks, columns, proposals, team, granola] = await Promise.all([
+  const [conn, rawEvents, doingTasks, proposals, team, granola] = await Promise.all([
     db.connection.findUnique({ where: { userId_provider: { userId: user.id, provider: "google" } } }),
     db.calendarEvent.findMany({
       where: {
@@ -60,7 +60,6 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
       orderBy: { sortOrder: "asc" },
       select: { id: true, title: true, dueDate: true, priority: true },
     }),
-    db.boardColumn.findMany({ select: { id: true, key: true } }),
     db.proposal.findMany({
       where: { userId: user.id, status: "PROPOSED" },
       orderBy: [{ note: { meetingAt: "desc" } }, { createdAt: "asc" }],
@@ -138,7 +137,6 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   const syncedAt = conn?.lastSyncedAt
     ? new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" }).format(conn.lastSyncedAt)
     : null;
-  const doneColumnId = columns.find((c) => c.key === "done")?.id ?? "";
   const nextUp = timed.find((e) => !e.declined && e.endsAt > now);
 
   return (
@@ -296,7 +294,6 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
             </Link>
           </div>
           <DoingToday
-            doneColumnId={doneColumnId}
             todayYmd={todayYmd}
             tasks={doingTasks.map((t) => ({ id: t.id, title: t.title, dueDate: dateToYmd(t.dueDate), priority: t.priority }))}
           />

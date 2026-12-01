@@ -6,9 +6,12 @@ import {
   addChecklistItem,
   addComment,
   archiveTask,
+  completeTask,
   deleteChecklistItem,
   loadTask,
   moveTask,
+  reopenTask,
+  restoreTasks,
   toggleChecklistItem,
   updateTask,
   type TaskPatch,
@@ -16,6 +19,7 @@ import {
 import { addDays, parseYmd, ymd } from "@/lib/dates";
 import { canonicalTag, DEFAULT_TAGS } from "@/lib/quick-add";
 import { Chip, firstName } from "./ui";
+import { useUndo } from "./undo";
 
 const SOURCE_LABEL: Record<string, string> = {
   NOTION: "Imported from the Notion board",
@@ -82,14 +86,7 @@ export function TaskPanel(props: {
         </button>
       </div>
       {loadError && <p className="text-danger">Could not load this task. Close and try again.</p>}
-      {detail && (
-        <Editor
-          key={detail.id}
-          {...props}
-          detail={detail}
-          reload={reload}
-        />
-      )}
+      {detail && <Editor key={detail.id} {...props} detail={detail} reload={reload} />}
     </aside>
   );
 }
@@ -122,6 +119,9 @@ function Editor({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(0);
   const pending = saving > 0;
+  const showUndo = useUndo();
+  const isDone = columns.find((c) => c.id === detail.columnId)?.isDone ?? false;
+  const archived = detail.archivedAt !== null;
 
   const today = parseYmd(todayYmd);
   const run = async (fn: () => Promise<unknown>) => {
@@ -143,12 +143,76 @@ function Editor({
     { label: "Today", value: todayYmd },
     { label: "Tomorrow", value: ymd(addDays(today, 1)) },
     { label: "In 3 days", value: ymd(addDays(today, 3)) },
-    { label: "Next week", value: ymd(addDays(today, ((8 - today.getDay()) % 7) || 7)) },
+    {
+      label: "Next week",
+      value: ymd(addDays(today, (8 - today.getDay()) % 7 || 7)),
+    },
     { label: "No date", value: null },
   ];
 
   return (
     <div className="flex flex-col gap-4">
+      {archived ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-panel px-3 py-2.5 text-[13.5px]">
+          <span className="text-muted">
+            Archived on{" "}
+            {new Date(detail.archivedAt!).toLocaleDateString("en-GB", {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+            })}
+            .
+          </span>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={async () => {
+              await run(() => restoreTasks([detail.id]));
+              showUndo(`Restored: ${detail.title}`, () => archiveTask(detail.id));
+            }}
+            className="rounded-lg bg-ink px-3 py-1.5 font-bold text-white disabled:opacity-50"
+          >
+            Restore to the board
+          </button>
+        </div>
+      ) : (
+        <div>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={async () => {
+              if (isDone) {
+                const before = { columnId: detail.columnId, sortOrder: 0 };
+                await run(() => reopenTask(detail.id));
+                showUndo(`Moved back to To do: ${detail.title}`, () => completeTask(detail.id).then(() => before));
+              } else {
+                let before: Awaited<ReturnType<typeof completeTask>> | null = null;
+                await run(async () => {
+                  before = await completeTask(detail.id);
+                });
+                if (before) {
+                  const place = before;
+                  showUndo(`Done: ${detail.title}`, () => reopenTask(detail.id, place));
+                }
+              }
+            }}
+            className={
+              "inline-flex items-center gap-2 rounded-lg px-3 py-1.5 font-bold disabled:opacity-50 " +
+              (isDone ? "border border-line-2 bg-white text-ink" : "bg-ink text-white")
+            }
+          >
+            <span
+              aria-hidden
+              className={
+                "grid h-4 w-4 place-items-center rounded-full " +
+                (isDone ? "border border-gold bg-gold" : "border-[1.5px] border-white")
+              }
+            />
+            {isDone ? "Reopen" : "Mark done"}
+          </button>
+        </div>
+      )}
+
       <div>
         <label htmlFor="task-title" className="mb-1 block text-[13px] text-muted">
           Title
@@ -202,7 +266,9 @@ function Editor({
                 on={on}
                 disabled={pending}
                 onClick={() =>
-                  save({ ownerIds: on ? detail.ownerIds.filter((x) => x !== p.id) : [...detail.ownerIds, p.id] })
+                  save({
+                    ownerIds: on ? detail.ownerIds.filter((x) => x !== p.id) : [...detail.ownerIds, p.id],
+                  })
                 }
               >
                 {firstName(p)}
@@ -214,7 +280,12 @@ function Editor({
         <span className="pt-1 text-[13px] text-muted">Due</span>
         <div className="flex flex-wrap items-center gap-[5px]">
           {dueChoices.map((d) => (
-            <Chip key={d.label} on={detail.dueDate === d.value} disabled={pending} onClick={() => save({ dueDate: d.value })}>
+            <Chip
+              key={d.label}
+              on={detail.dueDate === d.value}
+              disabled={pending}
+              onClick={() => save({ dueDate: d.value })}
+            >
               {d.label}
             </Chip>
           ))}
@@ -268,7 +339,11 @@ function Editor({
                 key={t}
                 on={on}
                 disabled={pending}
-                onClick={() => save({ tags: on ? detail.tags.filter((x) => x !== t) : [...detail.tags, t] })}
+                onClick={() =>
+                  save({
+                    tags: on ? detail.tags.filter((x) => x !== t) : [...detail.tags, t],
+                  })
+                }
               >
                 #{t}
               </Chip>
@@ -418,7 +493,11 @@ function Editor({
         {detail.comments.map((c) => (
           <div key={c.id} className="border-t border-[#f0f0ed] py-2">
             <div className="text-[12.5px] text-muted">
-              {c.author}, {new Date(c.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}
+              {c.author},{" "}
+              {new Date(c.createdAt).toLocaleString("en-GB", {
+                dateStyle: "medium",
+                timeStyle: "short",
+              })}
             </div>
             <div className="whitespace-pre-wrap">{c.body}</div>
           </div>
@@ -457,7 +536,10 @@ function Editor({
             {a.detail ? `: ${a.detail}` : ""}
             <span className="text-muted">
               {", "}
-              {new Date(a.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}
+              {new Date(a.createdAt).toLocaleString("en-GB", {
+                dateStyle: "medium",
+                timeStyle: "short",
+              })}
             </span>
           </div>
         ))}
@@ -469,33 +551,40 @@ function Editor({
         </p>
       )}
 
-      <div className="flex gap-2 border-t border-line pt-3">
-        {!confirmArchive ? (
-          <button
-            type="button"
-            onClick={() => setConfirmArchive(true)}
-            className="rounded-lg border border-line px-3 py-1.5 text-danger"
-          >
-            Archive task
-          </button>
-        ) : (
-          <>
+      {!archived && (
+        <div className="flex gap-2 border-t border-line pt-3">
+          {!confirmArchive ? (
             <button
               type="button"
-              onClick={async () => {
-                await run(() => archiveTask(detail.id));
-                onClose();
-              }}
-              className="rounded-lg bg-danger px-3 py-1.5 font-bold text-white"
+              onClick={() => setConfirmArchive(true)}
+              className="rounded-lg border border-line px-3 py-1.5 text-danger"
             >
-              Yes, archive it
+              Archive task
             </button>
-            <button type="button" onClick={() => setConfirmArchive(false)} className="rounded-lg border border-line-2 px-3 py-1.5">
-              Keep it
-            </button>
-          </>
-        )}
-      </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={async () => {
+                  await run(() => archiveTask(detail.id));
+                  onClose();
+                  showUndo(`Archived: ${detail.title}. Find it in Archive.`, () => restoreTasks([detail.id]));
+                }}
+                className="rounded-lg bg-danger px-3 py-1.5 font-bold text-white"
+              >
+                Yes, archive it
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmArchive(false)}
+                className="rounded-lg border border-line-2 px-3 py-1.5"
+              >
+                Keep it
+              </button>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

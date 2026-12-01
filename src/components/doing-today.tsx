@@ -1,12 +1,14 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { moveTask } from "@/lib/actions/tasks";
+import { completeTask, reopenTask } from "@/lib/actions/tasks";
+import { useUndo } from "./undo";
 import { DuePill } from "./ui";
 
 type Item = { id: string; title: string; dueDate: string | null; priority: string | null };
 
-export function DoingToday({ tasks, doneColumnId, todayYmd }: { tasks: Item[]; doneColumnId: string; todayYmd: string }) {
+export function DoingToday({ tasks, todayYmd }: { tasks: Item[]; todayYmd: string }) {
+  const showUndo = useUndo();
   const [hidden, setHidden] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
@@ -27,7 +29,11 @@ export function DoingToday({ tasks, doneColumnId, todayYmd }: { tasks: Item[]; d
               setHidden((h) => [...h, t.id]);
               startTransition(async () => {
                 try {
-                  await moveTask(t.id, doneColumnId, 0);
+                  const before = await completeTask(t.id);
+                  showUndo(`Done: ${t.title}`, async () => {
+                    await reopenTask(t.id, before);
+                    setHidden((h) => h.filter((x) => x !== t.id));
+                  });
                 } catch {
                   setHidden((h) => h.filter((x) => x !== t.id));
                   setError("Could not mark that done. Try again.");
