@@ -79,7 +79,7 @@ export function TaskPanel(props: {
         <button
           type="button"
           onClick={onClose}
-          className="rounded-lg border border-line-2 px-2.5 py-1 hover:border-gold"
+          className="rounded-lg border border-line-2 px-2.5 py-1 hover:border-acc"
           autoFocus
         >
           Close
@@ -205,7 +205,7 @@ function Editor({
               aria-hidden
               className={
                 "grid h-4 w-4 place-items-center rounded-full " +
-                (isDone ? "border border-gold bg-gold" : "border-[1.5px] border-white")
+                (isDone ? "border border-acc bg-acc" : "border-[1.5px] border-white")
               }
             />
             {isDone ? "Reopen" : "Mark done"}
@@ -394,7 +394,7 @@ function Editor({
               aria-pressed={c.done}
               className={
                 "h-[18px] w-[18px] shrink-0 rounded " +
-                (c.done ? "border border-gold bg-gold" : "border-[1.5px] border-[#b9b9b4] bg-white")
+                (c.done ? "border border-acc bg-acc" : "border-[1.5px] border-[#b9b9b4] bg-white")
               }
             />
             <span className={"flex-1 " + (c.done ? "text-faint line-through" : "")}>{c.text}</span>
@@ -436,7 +436,7 @@ function Editor({
         <h3 className="mb-1 text-[13px] text-muted">Links</h3>
         {detail.links.map((l) => (
           <div key={l} className="flex items-center gap-2 py-[3px]">
-            <a href={l} target="_blank" rel="noopener noreferrer" className="flex-1 truncate text-gold-ink underline">
+            <a href={l} target="_blank" rel="noopener noreferrer" className="flex-1 truncate text-acc-ink underline">
               {l}
             </a>
             <button

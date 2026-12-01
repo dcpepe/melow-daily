@@ -145,4 +145,5 @@ export async function disconnectGranola() {
   const user = await requireUser();
   await db.granolaConnection.deleteMany({ where: { userId: user.id } });
   revalidatePath("/today");
+  revalidatePath("/connections");
 }

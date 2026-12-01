@@ -10,13 +10,20 @@ Spec: the Melow Daily build brief (claude.ai/artifact/NEtoWYv23RgmVV5bwovQTY).
 
 ## Conventions
 
-- White UI, Arial, muted gold `#B89A5E` as the only accent (tokens in `src/app/globals.css`).
-  No em dashes in UI copy.
+- Look: Linear structure with a soft, ChatGPT-like surface. White, cool greys, one blue accent
+  `#2f6fe4` (tokens in `src/app/globals.css`: `acc`, `acc-bg`, `acc-ink`, `chip`, `hover`, `wait`,
+  `rev`). Arial, 13.5px rows, rounded-full pills, no card borders where space will do.
+  Status circles (`StatusRing` in `src/components/ui.tsx`) mark each column; icons via `Icon`.
+  No visible keyboard hints. No Join buttons. No em dashes in UI copy.
 - Due dates are calendar days: Postgres `DATE`, passed as `YYYY-MM-DD` strings
   (`src/lib/dates.ts`). "Today" is computed on the server in the user's time zone, which follows
   the browser (`src/components/timezone-sync.tsx` updates `User.timezone` when you travel).
-- Today page: left column = Now/Next meeting, Today (Doing today + due today), Left behind
-  (overdue), To review; right column = Schedule (agenda list) and Coming up (due in 7 days).
+- Today (`src/components/today-view.tsx`): one-line rows in sections To review (grouped by call),
+  Doing today, Overdue, Coming up; a details panel on the right shows the selected row or, with
+  nothing selected, the schedule as a thin timeline (bottom sheet on phones). Hidden keys:
+  J/K move, A add, D dismiss, X done, Enter open, Esc close; G then T/B/A/C switches page.
+- Connections (`/connections`): Google Calendar, Granola and Claude status with connect,
+  refresh and disconnect. Granola sign-in returns there.
 - Every mutation lives in `src/lib/actions/tasks.ts`: check the session, validate,
   write one `TaskActivity` row, `revalidatePath("/board")`.
 - Closing tasks: the circle on a card, "Mark done" in the task panel and the tick on Today all call

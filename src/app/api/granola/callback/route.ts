@@ -12,7 +12,7 @@ export const maxDuration = 60;
 export async function GET(req: NextRequest) {
   const user = await requireUserOrRedirect();
   const origin = req.nextUrl.origin;
-  const fail = () => NextResponse.redirect(new URL("/today?granola=error", origin));
+  const fail = () => NextResponse.redirect(new URL("/connections?granola=error", origin));
   const code = req.nextUrl.searchParams.get("code");
   const state = req.nextUrl.searchParams.get("state");
   if (!code || !state) return fail();
@@ -31,5 +31,5 @@ export async function GET(req: NextRequest) {
     return fail();
   }
   after(() => syncGranola(user.id, { force: true }));
-  return NextResponse.redirect(new URL("/today?granola=connected", origin));
+  return NextResponse.redirect(new URL("/connections?granola=connected", origin));
 }

@@ -44,7 +44,7 @@ export function UndoProvider({ children }: { children: React.ReactNode }) {
           <div
             key={toast.id}
             role="status"
-            className="pointer-events-auto flex max-w-[560px] items-center gap-4 rounded-lg bg-ink px-4 py-2.5 text-[14px] text-white shadow-lg"
+            className="pointer-events-auto flex max-w-[560px] items-center gap-4 rounded-full bg-ink px-4 py-2 text-[13.5px] text-white shadow-lg"
           >
             <span className="min-w-0 truncate">{failed ? "Could not undo that. Try again." : toast.message}</span>
             {toast.undo && (
@@ -63,7 +63,7 @@ export function UndoProvider({ children }: { children: React.ReactNode }) {
                     setBusy(false);
                   }
                 }}
-                className="shrink-0 font-bold text-[#e4d7bd] underline disabled:opacity-60"
+                className="shrink-0 font-bold text-[#9dbcf7] underline disabled:opacity-60"
               >
                 Undo
               </button>

@@ -11,7 +11,7 @@ export const TAGS = ["Sales", "Outreach", "Ops", "Admin", "B2G"] as const;
 export const ProposalsSchema = z.object({
   tasks: z.array(
     z.object({
-      title: z.string().describe("Short imperative task title, max 90 characters, no em dashes"),
+      title: z.string().describe("Very short imperative title: 3 to 6 words, under 45 characters, verb first, name the person or company, e.g. 'Send recap and deck to Akshath'. No em dashes"),
       reason: z.string().describe("One sentence from or closely paraphrasing the notes that shows why this is a task"),
       recipient: z.string().nullable().describe("Who it is for, e.g. 'Laura Ortiz' or 'Halcyon Bank'; null if internal"),
       company: z.string().nullable().describe("The outside company involved, or null"),
@@ -62,7 +62,7 @@ Do not propose:
 
 Internal calls (only Melow people) usually produce nothing for the founder. Return at most 3 tasks per call, the most important first, and return an empty list when nothing qualifies. That is the normal result for many calls.
 
-Notes can be in Spanish or English; always write titles in English, starting with a verb, specific enough to act on without opening the notes (name the person or company). Never put pricing in a title. Resolve relative dates such as "Friday" or "next week" against the meeting date.
+Notes can be in Spanish or English; always write titles in English. Titles are read in a one-line list, so keep them to 3 to 6 words, verb first, with the person or company, for example "Send recap and deck to Akshath" or "Book KPMG check-in". Put details in the reason, not the title. Never put pricing in a title. Resolve relative dates such as "Friday" or "next week" against the meeting date.
 
 Confidence: 90+ for an explicit commitment with an owner, 70 to 89 for a clear but implied follow-up, below 70 for anything you are unsure about (those are dropped).
 
@@ -97,7 +97,7 @@ export function cleanProposals(tasks: ProposedTask[]) {
   return tasks
     .map((t) => ({
       ...t,
-      title: t.title.replace(/\s+—\s+|—/g, ", ").trim().slice(0, 160),
+      title: t.title.replace(/\s+—\s+|—/g, ", ").trim().slice(0, 80),
       reason: t.reason.trim().slice(0, 500),
       due_date: t.due_date && /^\d{4}-\d{2}-\d{2}$/.test(t.due_date) ? t.due_date : null,
       confidence: Math.max(0, Math.min(100, Math.round(t.confidence))),

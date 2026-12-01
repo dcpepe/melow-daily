@@ -11,6 +11,7 @@ export async function refreshCalendar() {
   const user = await requireUser();
   const result = await syncCalendar(user.id, { force: true });
   revalidatePath("/today");
+  revalidatePath("/connections");
   return result;
 }
 
@@ -30,4 +31,5 @@ export async function disconnectCalendar() {
     db.connection.delete({ where: { id: conn.id } }),
   ]);
   revalidatePath("/today");
+  revalidatePath("/connections");
 }
