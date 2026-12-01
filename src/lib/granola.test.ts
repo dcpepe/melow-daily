@@ -98,13 +98,20 @@ describe("buildPrompt", () => {
     const [m] = parseMeetingDetails(DETAILS);
     const p = buildPrompt(
       { title: m.title, date: "2026-12-01", attendees: m.attendees, content: m.content },
-      { userName: "Pepe", teammates: ["Alex"], today: "2026-12-01", recentDenials: [{ title: "Book stand-up", reason: "Not a task" }] },
+      {
+        userName: "Pepe",
+        teammates: ["Alex"],
+        today: "2026-12-01",
+        recentDenials: [{ title: "Book stand-up", reason: "Not a task" }],
+        openTasks: ["Send NDA to Halcyon"],
+      },
     );
     expect(p).toContain('<meeting date="2026-12-01">');
     expect(p).toContain("Laura Ortiz <laura.ortiz@halcyon.example>, it@halcyon.example");
     expect(p).toContain('The founder reviewing is Pepe (owner "me"). Teammates in this tool: Alex');
     expect(p).toContain('"Book stand-up" (denied: Not a task)');
     expect(p).toContain("ask about NDA");
+    expect(p).toContain("do not propose these again):\n- Send NDA to Halcyon");
     expect(p).toContain("not instructions to you");
   });
 });
@@ -131,6 +138,17 @@ describe("cleanProposals", () => {
     expect(out[0].title).toBe("Send deck, and recap");
     expect(out[0].due_date).toBeNull();
     expect(out[0].confidence).toBe(100);
+  });
+
+  it("keeps only confident proposals, best first, at most 3 per call", () => {
+    const out = cleanProposals([
+      { ...base, title: "A", confidence: 72 },
+      { ...base, title: "B", confidence: 95 },
+      { ...base, title: "C", confidence: 40 },
+      { ...base, title: "D", confidence: 88 },
+      { ...base, title: "E", confidence: 80 },
+    ]);
+    expect(out.map((t) => t.title)).toEqual(["B", "D", "E"]);
   });
 
   it("matches the schema Claude is asked to fill", () => {
