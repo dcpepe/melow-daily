@@ -13,7 +13,7 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
-  if (await getCurrentUser()) redirect("/board");
+  if (await getCurrentUser()) redirect("/today");
   const { error } = await searchParams;
   const message = error ? ERRORS[error] ?? "Sign-in failed. Please try again." : null;
 

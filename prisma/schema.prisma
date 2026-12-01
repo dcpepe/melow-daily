@@ -20,10 +20,54 @@ model User {
   createdAt   DateTime  @default(now())
   lastLoginAt DateTime?
 
-  ownedTasks   Task[]         @relation("TaskOwners")
-  createdTasks Task[]         @relation("TaskCreator")
+  ownedTasks   Task[]          @relation("TaskOwners")
+  createdTasks Task[]          @relation("TaskCreator")
   comments     TaskComment[]
   activity     TaskActivity[]
+  connections  Connection[]
+  events       CalendarEvent[]
+}
+
+// A user's link to an outside account (phase 2: Google Calendar). Tokens are
+// encrypted with TOKEN_ENCRYPTION_KEY before they reach the database.
+model Connection {
+  id                   String    @id @default(cuid())
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider             String // "google"
+  accountEmail         String
+  scopes               String[]  @default([])
+  refreshTokenEnc      String
+  accessTokenEnc       String?
+  accessTokenExpiresAt DateTime?
+  status               String    @default("active") // active | needs_reconnect
+  lastSyncedAt         DateTime?
+  lastSyncError        String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@unique([userId, provider])
+}
+
+// Copy of a user's Google Calendar events: past 2 days and next 14.
+model CalendarEvent {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  googleEventId String
+  title         String
+  startsAt      DateTime
+  endsAt        DateTime
+  allDay        Boolean  @default(false)
+  attendees     Json     @default("[]") // [{ email, name, self, responseStatus }]
+  isExternal    Boolean  @default(false)
+  declined      Boolean  @default(false)
+  meetUrl       String?
+  htmlLink      String?
+  updatedAt     DateTime @updatedAt
+
+  @@unique([userId, googleEventId])
+  @@index([userId, startsAt])
 }
 
 // Board columns. Seeded from the old Notion statuses so the import maps 1:1.
@@ -51,28 +95,28 @@ enum TaskSource {
 }
 
 model Task {
-  id          String      @id @default(cuid())
-  title       String
-  description String      @default("")
-  columnId    String
-  column      BoardColumn @relation(fields: [columnId], references: [id])
-  sortOrder   Float       @default(0)
-  priority    Priority?
-  dueDate     DateTime?   @db.Date
-  startDate   DateTime?   @db.Date
-  tags        String[]    @default([])
-  company     String?
-  links       String[]    @default([])
-  owners      User[]      @relation("TaskOwners")
-  createdById String?
-  createdBy   User?       @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  source      TaskSource  @default(MANUAL)
-  sourceUrl   String?
-  notionPageId String?    @unique
-  completedAt DateTime?
-  archivedAt  DateTime?
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  id           String      @id @default(cuid())
+  title        String
+  description  String      @default("")
+  columnId     String
+  column       BoardColumn @relation(fields: [columnId], references: [id])
+  sortOrder    Float       @default(0)
+  priority     Priority?
+  dueDate      DateTime?   @db.Date
+  startDate    DateTime?   @db.Date
+  tags         String[]    @default([])
+  company      String?
+  links        String[]    @default([])
+  owners       User[]      @relation("TaskOwners")
+  createdById  String?
+  createdBy    User?       @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  source       TaskSource  @default(MANUAL)
+  sourceUrl    String?
+  notionPageId String?     @unique
+  completedAt  DateTime?
+  archivedAt   DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
 
   checklist ChecklistItem[]
   comments  TaskComment[]

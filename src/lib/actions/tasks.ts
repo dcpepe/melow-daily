@@ -119,6 +119,7 @@ export async function moveTask(taskId: string, columnId: string, index: number) 
     await log(taskId, user.id, "Moved", `${task.column.name} to ${column.name}`);
   }
   revalidatePath("/board");
+  revalidatePath("/today");
 }
 
 export type TaskPatch = {
