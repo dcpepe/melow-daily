@@ -9,7 +9,7 @@ import type { Attendee } from "@/lib/calendar-map";
 import { CalendarControls, AutoRefresh } from "@/components/calendar-controls";
 import { DoingToday } from "@/components/doing-today";
 import { ReviewFeed, type FeedCall } from "@/components/review-feed";
-import { granolaConfigured, syncGranola } from "@/lib/granola-sync";
+import { claudeConfigured, syncGranola } from "@/lib/granola-sync";
 import { resolveOwnerId } from "@/lib/proposals";
 
 export const dynamic = "force-dynamic";
@@ -33,14 +33,15 @@ function people(attendees: Attendee[]) {
   return "With " + names.join(", ") + (others.length > 2 ? ` +${others.length - 2}` : "");
 }
 
-export default async function TodayPage() {
+export default async function TodayPage({ searchParams }: { searchParams: Promise<{ granola?: string }> }) {
+  const { granola: granolaResult } = await searchParams;
   const user = await requireUserOrRedirect();
   const tz = user.timezone;
   const sync = await syncWithTimeout(user.id);
 
   const now = new Date();
   const todayYmd = ymdInZone(now, tz);
-  const [conn, rawEvents, doingTasks, columns, proposals, team] = await Promise.all([
+  const [conn, rawEvents, doingTasks, columns, proposals, team, granola] = await Promise.all([
     db.connection.findUnique({ where: { userId_provider: { userId: user.id, provider: "google" } } }),
     db.calendarEvent.findMany({
       where: {
@@ -62,17 +63,25 @@ export default async function TodayPage() {
     db.boardColumn.findMany({ select: { id: true, key: true } }),
     db.proposal.findMany({
       where: { userId: user.id, status: "PROPOSED" },
-      orderBy: [{ note: { noteCreatedAt: "desc" } }, { createdAt: "asc" }],
-      include: { note: { select: { id: true, title: true, webUrl: true, userId: true, calendarEventId: true, scheduledStart: true, noteCreatedAt: true } } },
+      orderBy: [{ note: { meetingAt: "desc" } }, { createdAt: "asc" }],
+      include: { note: { select: { id: true, title: true, webUrl: true, userId: true, meetingAt: true } } },
       take: 60,
     }),
     db.user.findMany({ select: { id: true, name: true, email: true }, orderBy: { createdAt: "asc" } }),
+    db.granolaConnection.findUnique({ where: { userId: user.id }, select: { status: true } }),
   ]);
-  if (granolaConfigured()) after(() => syncGranola());
+  if (granola?.status === "active") after(() => syncGranola(user.id));
+  const feedState = !claudeConfigured()
+    ? "no_claude"
+    : granola?.status === "active"
+      ? "active"
+      : granola?.status === "needs_reconnect"
+        ? "needs_reconnect"
+        : "not_connected";
 
   const callsById = new Map<string, FeedCall>();
   for (const p of proposals) {
-    const at = p.note.scheduledStart ?? p.note.noteCreatedAt;
+    const at = p.note.meetingAt;
     const ymdAt = ymdInZone(at, tz);
     const when =
       (ymdAt === todayYmd
@@ -97,9 +106,11 @@ export default async function TodayPage() {
       confidence: p.confidence,
     });
   }
+  // Granola notes carry the calendar start time, so a call matches the event starting then.
   const proposedByEvent = new Map<string, number>();
   for (const p of proposals) {
-    if (p.note.calendarEventId) proposedByEvent.set(p.note.calendarEventId, (proposedByEvent.get(p.note.calendarEventId) ?? 0) + 1);
+    const ev = rawEvents.find((e) => !e.allDay && Math.abs(e.startsAt.getTime() - p.note.meetingAt.getTime()) < 60_000);
+    if (ev) proposedByEvent.set(ev.id, (proposedByEvent.get(ev.id) ?? 0) + 1);
   }
 
   const allDay = rawEvents.filter((e) => {
@@ -236,9 +247,9 @@ export default async function TodayPage() {
                         {hhmm(it.startMin)} to {hhmm(it.endMin)}
                       </span>
                       {e.declined && <span className="text-[12px]">Declined</span>}
-                      {proposedByEvent.get(e.googleEventId) && (
+                      {proposedByEvent.get(e.id) && (
                         <a href="#review" className="rounded-full bg-white px-1.5 text-[12px] font-bold text-gold-dark">
-                          {proposedByEvent.get(e.googleEventId)} to review
+                          {proposedByEvent.get(e.id)} to review
                         </a>
                       )}
                       {short && !past && !e.declined && e.meetUrl && (
@@ -293,7 +304,7 @@ export default async function TodayPage() {
       </div>
 
       <div id="review" className="pb-8">
-        <ReviewFeed calls={[...callsById.values()]} people={team} todayYmd={todayYmd} configured={granolaConfigured()} />
+        <ReviewFeed calls={[...callsById.values()]} people={team} todayYmd={todayYmd} state={feedState} connectFailed={granolaResult === "error"} />
       </div>
     </div>
   );

@@ -5,26 +5,29 @@ CREATE TYPE "ProposalStatus" AS ENUM ('PROPOSED', 'ACCEPTED', 'DENIED');
 CREATE TYPE "ProposalAction" AS ENUM ('EMAIL', 'MEETING', 'ATTIO', 'NONE');
 
 -- CreateTable
-CREATE TABLE "SyncState" (
-    "id" TEXT NOT NULL,
-    "at" TIMESTAMP(3) NOT NULL,
+CREATE TABLE "GranolaConnection" (
+    "userId" TEXT NOT NULL,
+    "authEnc" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'pending',
+    "lastSyncedAt" TIMESTAMP(3),
+    "lastSyncError" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
 
-    CONSTRAINT "SyncState_pkey" PRIMARY KEY ("id")
+    CONSTRAINT "GranolaConnection_pkey" PRIMARY KEY ("userId")
 );
 
 -- CreateTable
 CREATE TABLE "GranolaNote" (
     "id" TEXT NOT NULL,
+    "granolaId" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
     "title" TEXT NOT NULL,
     "webUrl" TEXT,
-    "noteCreatedAt" TIMESTAMP(3) NOT NULL,
+    "meetingAt" TIMESTAMP(3) NOT NULL,
     "noteUpdatedAt" TIMESTAMP(3) NOT NULL,
-    "calendarEventId" TEXT,
-    "scheduledStart" TIMESTAMP(3),
     "attendees" JSONB NOT NULL DEFAULT '[]',
-    "summaryMarkdown" TEXT NOT NULL DEFAULT '',
-    "privateNotes" TEXT NOT NULL DEFAULT '',
+    "content" TEXT NOT NULL DEFAULT '',
     "processedAt" TIMESTAMP(3),
     "claimedAt" TIMESTAMP(3),
     "extractAttempts" INTEGER NOT NULL DEFAULT 0,
@@ -57,10 +60,16 @@ CREATE TABLE "Proposal" (
 );
 
 -- CreateIndex
-CREATE INDEX "GranolaNote_userId_noteCreatedAt_idx" ON "GranolaNote"("userId", "noteCreatedAt");
+CREATE INDEX "GranolaNote_userId_meetingAt_idx" ON "GranolaNote"("userId", "meetingAt");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "GranolaNote_userId_granolaId_key" ON "GranolaNote"("userId", "granolaId");
 
 -- CreateIndex
 CREATE INDEX "Proposal_userId_status_idx" ON "Proposal"("userId", "status");
+
+-- AddForeignKey
+ALTER TABLE "GranolaConnection" ADD CONSTRAINT "GranolaConnection_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "GranolaNote" ADD CONSTRAINT "GranolaNote_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -71,8 +80,7 @@ ALTER TABLE "Proposal" ADD CONSTRAINT "Proposal_userId_fkey" FOREIGN KEY ("userI
 -- AddForeignKey
 ALTER TABLE "Proposal" ADD CONSTRAINT "Proposal_noteId_fkey" FOREIGN KEY ("noteId") REFERENCES "GranolaNote"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
-
 -- Supabase exposes the public schema over its REST API; the app only uses Prisma.
-ALTER TABLE "SyncState" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "GranolaConnection" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "GranolaNote" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Proposal" ENABLE ROW LEVEL SECURITY;

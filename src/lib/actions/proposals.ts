@@ -102,9 +102,16 @@ export async function restoreProposal(id: string) {
   revalidatePath("/today");
 }
 
-/** Refresh button: pull Granola now; reading notes continues after the response. */
+/** "Check Granola": pull now; reading notes continues after the response. */
 export async function refreshProposals() {
-  await requireUser();
-  after(() => syncGranola({ force: true }));
+  const user = await requireUser();
+  after(() => syncGranola(user.id, { force: true }));
+  revalidatePath("/today");
+}
+
+/** Forget the Granola sign-in. Proposals already made stay. */
+export async function disconnectGranola() {
+  const user = await requireUser();
+  await db.granolaConnection.deleteMany({ where: { userId: user.id } });
   revalidatePath("/today");
 }
