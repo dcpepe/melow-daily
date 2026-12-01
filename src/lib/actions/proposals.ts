@@ -1,0 +1,110 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { after } from "next/server";
+import { db } from "../db";
+import { requireUser } from "../session";
+import { ymdToDate, dateToYmd } from "../dates";
+import { ymdInZone } from "../day-layout";
+import { syncGranola } from "../granola-sync";
+import { resolveOwnerId } from "../proposals";
+
+// Accept turns a proposal into a board task; Deny records why, and the last
+// denials are shown to Claude next time so it learns what not to propose.
+
+const GAP = 1024;
+
+async function ownProposal(id: string, userId: string) {
+  const p = await db.proposal.findUnique({ where: { id }, include: { note: true } });
+  if (!p || p.userId !== userId) throw new Error("Proposal not found");
+  if (p.status !== "PROPOSED") throw new Error("Already decided");
+  return p;
+}
+
+export async function acceptProposal(
+  id: string,
+  edits: { title?: string; dueDate?: string | null; ownerIds?: string[] } = {},
+) {
+  const user = await requireUser();
+  const p = await ownProposal(id, user.id);
+  const title = (edits.title ?? p.title).trim().slice(0, 300);
+  if (!title) throw new Error("A task needs a title");
+  const due = edits.dueDate !== undefined ? edits.dueDate : dateToYmd(p.dueDate);
+  const users = await db.user.findMany({ select: { id: true, name: true, email: true } });
+  const ownerIds = edits.ownerIds?.length
+    ? edits.ownerIds.filter((oid) => users.some((u) => u.id === oid)).slice(0, 10)
+    : [resolveOwnerId(p.ownerHint, p.note.userId, users)];
+
+  const today = ymdInZone(new Date(), user.timezone);
+  const column = await db.boardColumn.findUniqueOrThrow({ where: { key: due && due <= today ? "doing" : "todo" } });
+  const top = await db.task.findFirst({
+    where: { columnId: column.id, archivedAt: null },
+    orderBy: { sortOrder: "asc" },
+    select: { sortOrder: true },
+  });
+  const description = [
+    `Proposed from the call "${p.note.title}".`,
+    `Why: ${p.reason}`,
+    p.recipient ? `For: ${p.recipient}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  const task = await db.$transaction(async (tx) => {
+    const t = await tx.task.create({
+      data: {
+        title,
+        description,
+        columnId: column.id,
+        sortOrder: top ? top.sortOrder - GAP : GAP,
+        dueDate: ymdToDate(due),
+        tags: p.tag ? [p.tag] : [],
+        company: p.company,
+        source: "PROPOSAL",
+        sourceUrl: p.note.webUrl,
+        owners: { connect: ownerIds.map((oid) => ({ id: oid })) },
+        createdById: user.id,
+      },
+    });
+    await tx.taskActivity.create({
+      data: { taskId: t.id, userId: user.id, action: "Created", detail: `from a proposal, in ${column.name}` },
+    });
+    const claimed = await tx.proposal.updateMany({
+      where: { id, status: "PROPOSED" },
+      data: { status: "ACCEPTED", taskId: t.id, decidedAt: new Date(), title },
+    });
+    if (claimed.count !== 1) throw new Error("Already decided"); // a double click lost the race
+    return t;
+  });
+
+  revalidatePath("/today");
+  revalidatePath("/board");
+  return { taskId: task.id };
+}
+
+export async function denyProposal(id: string, reason: string) {
+  const user = await requireUser();
+  await ownProposal(id, user.id);
+  await db.proposal.updateMany({
+    where: { id, status: "PROPOSED" },
+    data: { status: "DENIED", denyReason: reason.trim().slice(0, 200) || null, decidedAt: new Date() },
+  });
+  revalidatePath("/today");
+}
+
+/** Undo a deny from the feed (only while still denied). */
+export async function restoreProposal(id: string) {
+  const user = await requireUser();
+  await db.proposal.updateMany({
+    where: { id, userId: user.id, status: "DENIED" },
+    data: { status: "PROPOSED", denyReason: null, decidedAt: null },
+  });
+  revalidatePath("/today");
+}
+
+/** Refresh button: pull Granola now; reading notes continues after the response. */
+export async function refreshProposals() {
+  await requireUser();
+  after(() => syncGranola({ force: true }));
+  revalidatePath("/today");
+}

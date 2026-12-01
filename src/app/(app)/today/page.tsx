@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { after } from "next/server";
 import { db } from "@/lib/db";
 import { requireUserOrRedirect } from "@/lib/session";
 import { syncCalendar, type SyncResult } from "@/lib/calendar-sync";
@@ -7,8 +8,13 @@ import { dateToYmd } from "@/lib/dates";
 import type { Attendee } from "@/lib/calendar-map";
 import { CalendarControls, AutoRefresh } from "@/components/calendar-controls";
 import { DoingToday } from "@/components/doing-today";
+import { ReviewFeed, type FeedCall } from "@/components/review-feed";
+import { granolaConfigured, syncGranola } from "@/lib/granola-sync";
+import { resolveOwnerId } from "@/lib/proposals";
 
 export const dynamic = "force-dynamic";
+// Granola notes are read by Claude in the background after the page is sent.
+export const maxDuration = 60;
 
 const PX_PER_HOUR = 64;
 
@@ -34,7 +40,7 @@ export default async function TodayPage() {
 
   const now = new Date();
   const todayYmd = ymdInZone(now, tz);
-  const [conn, rawEvents, doingTasks, columns] = await Promise.all([
+  const [conn, rawEvents, doingTasks, columns, proposals, team] = await Promise.all([
     db.connection.findUnique({ where: { userId_provider: { userId: user.id, provider: "google" } } }),
     db.calendarEvent.findMany({
       where: {
@@ -54,7 +60,47 @@ export default async function TodayPage() {
       select: { id: true, title: true, dueDate: true, priority: true },
     }),
     db.boardColumn.findMany({ select: { id: true, key: true } }),
+    db.proposal.findMany({
+      where: { userId: user.id, status: "PROPOSED" },
+      orderBy: [{ note: { noteCreatedAt: "desc" } }, { createdAt: "asc" }],
+      include: { note: { select: { id: true, title: true, webUrl: true, userId: true, calendarEventId: true, scheduledStart: true, noteCreatedAt: true } } },
+      take: 60,
+    }),
+    db.user.findMany({ select: { id: true, name: true, email: true }, orderBy: { createdAt: "asc" } }),
   ]);
+  if (granolaConfigured()) after(() => syncGranola());
+
+  const callsById = new Map<string, FeedCall>();
+  for (const p of proposals) {
+    const at = p.note.scheduledStart ?? p.note.noteCreatedAt;
+    const ymdAt = ymdInZone(at, tz);
+    const when =
+      (ymdAt === todayYmd
+        ? "today"
+        : new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "short", day: "numeric", month: "short" }).format(at)) +
+      " at " +
+      hhmm(minutesInZone(at, tz));
+    let call = callsById.get(p.noteId);
+    if (!call) {
+      call = { noteId: p.noteId, title: p.note.title, when, webUrl: p.note.webUrl, proposals: [] };
+      callsById.set(p.noteId, call);
+    }
+    call.proposals.push({
+      id: p.id,
+      title: p.title,
+      reason: p.reason,
+      recipient: p.recipient,
+      company: p.company,
+      dueDate: dateToYmd(p.dueDate),
+      ownerId: resolveOwnerId(p.ownerHint, p.note.userId, team),
+      action: p.action,
+      confidence: p.confidence,
+    });
+  }
+  const proposedByEvent = new Map<string, number>();
+  for (const p of proposals) {
+    if (p.note.calendarEventId) proposedByEvent.set(p.note.calendarEventId, (proposedByEvent.get(p.note.calendarEventId) ?? 0) + 1);
+  }
 
   const allDay = rawEvents.filter((e) => {
     if (!e.allDay) return false;
@@ -190,6 +236,11 @@ export default async function TodayPage() {
                         {hhmm(it.startMin)} to {hhmm(it.endMin)}
                       </span>
                       {e.declined && <span className="text-[12px]">Declined</span>}
+                      {proposedByEvent.get(e.googleEventId) && (
+                        <a href="#review" className="rounded-full bg-white px-1.5 text-[12px] font-bold text-gold-dark">
+                          {proposedByEvent.get(e.googleEventId)} to review
+                        </a>
+                      )}
                       {short && !past && !e.declined && e.meetUrl && (
                         <a href={e.meetUrl} target="_blank" rel="noopener noreferrer" className="text-[12.5px] font-bold text-gold-dark underline">
                           Join
@@ -241,9 +292,9 @@ export default async function TodayPage() {
         </section>
       </div>
 
-      <p className="rounded-[10px] border border-dashed border-line px-4 py-3 text-[13.5px] text-muted">
-        Proposed tasks from your calls will appear here once Granola is connected. That is the next step of phase 2.
-      </p>
+      <div id="review" className="pb-8">
+        <ReviewFeed calls={[...callsById.values()]} people={team} todayYmd={todayYmd} configured={granolaConfigured()} />
+      </div>
     </div>
   );
 }

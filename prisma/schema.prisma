@@ -26,6 +26,8 @@ model User {
   activity     TaskActivity[]
   connections  Connection[]
   events       CalendarEvent[]
+  granolaNotes GranolaNote[]
+  proposals    Proposal[]
 }
 
 // A user's link to an outside account (phase 2: Google Calendar). Tokens are
@@ -161,4 +163,73 @@ model TaskActivity {
   createdAt DateTime @default(now())
 
   @@index([taskId, createdAt])
+}
+
+// Last run of a background job (e.g. "granola"), so page loads don't re-run it.
+model SyncState {
+  id String   @id
+  at DateTime
+}
+
+// A Granola meeting note, filed under the Melow Daily user who owns it.
+// Claude reads each note once (processedAt) and proposes tasks from it.
+model GranolaNote {
+  id              String     @id // Granola id, e.g. not_1d3tmYTlCICgjy
+  userId          String
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title           String
+  webUrl          String?
+  noteCreatedAt   DateTime
+  noteUpdatedAt   DateTime
+  calendarEventId String?
+  scheduledStart  DateTime?
+  attendees       Json       @default("[]") // [{ name, email }]
+  summaryMarkdown String     @default("")
+  privateNotes    String     @default("")
+  processedAt     DateTime?
+  claimedAt       DateTime? // set while a run is reading this note with Claude
+  extractAttempts Int        @default(0)
+  lastError       String?
+  proposals       Proposal[]
+
+  @@index([userId, noteCreatedAt])
+}
+
+enum ProposalStatus {
+  PROPOSED
+  ACCEPTED
+  DENIED
+}
+
+enum ProposalAction {
+  EMAIL
+  MEETING
+  ATTIO
+  NONE
+}
+
+// A task Claude proposed from a call. Nothing reaches the board until the
+// user accepts it; denials (with a reason) feed back into later prompts.
+model Proposal {
+  id         String         @id @default(cuid())
+  userId     String
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  noteId     String
+  note       GranolaNote    @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  title      String
+  reason     String
+  recipient  String?
+  company    String?
+  dueDate    DateTime?      @db.Date
+  ownerHint  String?
+  tag        String?
+  action     ProposalAction @default(NONE)
+  confidence Int
+  status     ProposalStatus @default(PROPOSED)
+  denyReason String?
+  taskId     String?
+  createdAt  DateTime       @default(now())
+  decidedAt  DateTime?
+
+  @@index([userId, status])
 }
