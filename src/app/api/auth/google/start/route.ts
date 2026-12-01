@@ -1,11 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { buildAuthUrl, pkceChallenge, randomToken } from "@/lib/google";
+import { buildAuthUrl, CALENDAR_SCOPE, pkceChallenge, randomToken } from "@/lib/google";
 import { allowedDomain } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
-// Starts Google sign-in: remembers state + PKCE verifier in a short-lived
-// cookie, then sends the browser to Google.
+// Starts Google sign-in, which also grants read-only calendar access: one
+// step. Google shows the calendar consent the first time; ?consent=1 shows it
+// again to recover a lost or revoked calendar token.
 export async function GET(req: NextRequest) {
   const origin = req.nextUrl.origin;
   const state = randomToken();
@@ -15,6 +16,9 @@ export async function GET(req: NextRequest) {
     state,
     codeChallenge: await pkceChallenge(verifier),
     hostedDomain: allowedDomain(),
+    scopes: [CALENDAR_SCOPE],
+    offline: true,
+    forceConsent: req.nextUrl.searchParams.get("consent") === "1",
   });
 
   const res = NextResponse.redirect(url);

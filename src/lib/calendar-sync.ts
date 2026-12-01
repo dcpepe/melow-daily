@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "./db";
-import { GoogleReconnectNeeded, refreshAccessToken } from "./google";
+import { GoogleReconnectNeeded, refreshAccessToken, type GoogleTokens } from "./google";
 import { mapGoogleEvent, type GoogleApiEvent } from "./calendar-map";
 import { decryptToken, encryptToken } from "./token-crypto";
 import { allowedDomain } from "./session";
@@ -19,6 +19,37 @@ export type SyncResult =
   | { status: "synced"; count: number }
   | { status: "needs_reconnect" }
   | { status: "error"; message: string };
+
+/**
+ * Stores the calendar grant from a sign-in. Google only returns a refresh
+ * token on first consent (or ?consent=1); later sign-ins just refresh the
+ * access token. Returns true when the calendar is usable.
+ */
+export async function saveCalendarTokens(userId: string, email: string, tokens: GoogleTokens) {
+  const access = tokens.accessToken
+    ? { accessTokenEnc: encryptToken(tokens.accessToken), accessTokenExpiresAt: tokens.expiresAt }
+    : {};
+  if (tokens.refreshToken) {
+    const data = {
+      accountEmail: email,
+      scopes: tokens.scopes,
+      refreshTokenEnc: encryptToken(tokens.refreshToken),
+      status: "active",
+      lastSyncError: null,
+      ...access,
+    };
+    await db.connection.upsert({
+      where: { userId_provider: { userId, provider: "google" } },
+      update: data,
+      create: { userId, provider: "google", ...data },
+    });
+    return true;
+  }
+  const existing = await db.connection.findUnique({ where: { userId_provider: { userId, provider: "google" } } });
+  if (!existing) return false;
+  await db.connection.update({ where: { id: existing.id }, data: { scopes: tokens.scopes, ...access } });
+  return existing.status === "active";
+}
 
 async function accessTokenFor(conn: {
   id: string;

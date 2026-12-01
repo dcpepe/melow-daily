@@ -22,6 +22,8 @@ Spec: the Melow Daily build brief (claude.ai/artifact/NEtoWYv23RgmVV5bwovQTY).
   never edit an applied migration. Only production deploys migrate and seed
   (`scripts/migrate-if-production.mjs`); PR previews share the production database and
   run against the schema already on main, so a preview of a schema PR can error until merged.
+- Google sign-in also grants read-only calendar access (one step, no separate connect flow);
+  `?consent=1` on `/api/auth/google/start` re-asks to recover a lost calendar token.
 - Google tokens are encrypted with `TOKEN_ENCRYPTION_KEY` (`src/lib/token-crypto.ts`).
   Calendar sync (`src/lib/calendar-sync.ts`) runs on Today load when older than 5 min and on Refresh;
   `GOOGLE_CALENDAR_API_BASE` points it at a fake API for local end-to-end tests.

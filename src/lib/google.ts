@@ -39,8 +39,10 @@ export function buildAuthUrl(opts: {
   hostedDomain: string;
   /** Extra scopes beyond identity, e.g. CALENDAR_SCOPE. */
   scopes?: string[];
-  /** Ask for a refresh token (calendar connect), not just sign-in. */
+  /** Ask for a refresh token so the calendar keeps syncing. */
   offline?: boolean;
+  /** Show Google's consent screen even if already granted (gets a fresh refresh token). */
+  forceConsent?: boolean;
   loginHint?: string;
 }) {
   const { clientId } = googleConfig();
@@ -53,8 +55,7 @@ export function buildAuthUrl(opts: {
     code_challenge: opts.codeChallenge,
     code_challenge_method: "S256",
     hd: opts.hostedDomain,
-    // consent forces Google to return a refresh token every time we connect
-    prompt: opts.offline ? "consent" : "select_account",
+    prompt: opts.forceConsent ? "consent" : "select_account",
   };
   if (opts.offline) {
     params.access_type = "offline";

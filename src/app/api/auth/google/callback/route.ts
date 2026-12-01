@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/lib/db";
-import { exchangeCode } from "@/lib/google";
+import { CALENDAR_SCOPE, exchangeCode } from "@/lib/google";
 import { createSession, isAllowedEmail } from "@/lib/session";
+import { saveCalendarTokens, syncCalendar } from "@/lib/calendar-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +52,17 @@ export async function GET(req: NextRequest) {
     },
   });
   await createSession(user.id);
+
+  // Same Google sign-in carries the calendar grant (unless the box was unticked).
+  if (identity.tokens.scopes.includes(CALENDAR_SCOPE)) {
+    try {
+      if (await saveCalendarTokens(user.id, identity.email, identity.tokens)) {
+        await syncCalendar(user.id, { force: true });
+      }
+    } catch (e) {
+      console.error("[calendar] could not store calendar access at sign-in:", e);
+    }
+  }
 
   const res = NextResponse.redirect(new URL("/today", req.nextUrl.origin));
   res.cookies.delete({ name: "melow_daily_oauth", path: "/api/auth/google" });

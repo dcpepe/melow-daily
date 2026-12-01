@@ -12,15 +12,6 @@ export const dynamic = "force-dynamic";
 
 const PX_PER_HOUR = 64;
 
-const NOTICES: Record<string, { text: string; tone: "ok" | "warn" }> = {
-  connected: { text: "Google Calendar connected.", tone: "ok" },
-  cancelled: { text: "Calendar connection was cancelled.", tone: "warn" },
-  expired: { text: "That connection link expired. Please try again.", tone: "warn" },
-  failed: { text: "Google did not finish the connection. Please try again.", tone: "warn" },
-  wrong_account: { text: "Connect the same Google account you signed in with.", tone: "warn" },
-  no_access: { text: "Calendar access was not granted. Tick the calendar box when Google asks.", tone: "warn" },
-};
-
 /** Sync, but never hold the page for more than 8 seconds. */
 async function syncWithTimeout(userId: string): Promise<SyncResult | { status: "slow" }> {
   return Promise.race([
@@ -36,9 +27,8 @@ function people(attendees: Attendee[]) {
   return "With " + names.join(", ") + (others.length > 2 ? ` +${others.length - 2}` : "");
 }
 
-export default async function TodayPage({ searchParams }: { searchParams: Promise<{ calendar?: string }> }) {
+export default async function TodayPage() {
   const user = await requireUserOrRedirect();
-  const { calendar: notice } = await searchParams;
   const tz = user.timezone;
   const sync = await syncWithTimeout(user.id);
 
@@ -92,7 +82,6 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
     ? new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" }).format(conn.lastSyncedAt)
     : null;
   const doneColumnId = columns.find((c) => c.key === "done")?.id ?? "";
-  const n = notice ? NOTICES[notice] : null;
   const nextUp = timed.find((e) => !e.declined && e.endsAt > now);
 
   return (
@@ -106,18 +95,6 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         </p>
       </div>
 
-      {n && (
-        <p
-          role="status"
-          className={
-            "rounded-lg px-3 py-2 text-[13.5px] " +
-            (n.tone === "ok" ? "bg-[#e5f4e4] text-ok" : "bg-danger-bg text-danger")
-          }
-        >
-          {n.text}
-        </p>
-      )}
-
       <div className="flex flex-wrap items-start gap-4">
         <section aria-label="Your calendar" className="min-w-0 flex-[3_1_440px] rounded-[10px] border border-line px-4 pt-3.5 pb-4">
           <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2">
@@ -127,16 +104,15 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
 
           {!conn && (
             <div className="rounded-lg border border-dashed border-line-2 bg-side p-5">
-              <p className="font-bold">Connect your Google Calendar</p>
+              <p className="font-bold">Your calendar is not showing yet</p>
               <p className="mt-1 text-[13.5px] text-muted">
-                Melow Daily reads your calendar (read-only) to show today&apos;s calls here. It never changes or sends
-                anything.
+                Sign in with Google once more and allow calendar access (read-only).
               </p>
               <a
-                href="/api/connect/google/start"
+                href="/api/auth/google/start?consent=1"
                 className="mt-3 inline-flex min-h-10 items-center rounded-lg bg-ink px-4 font-bold text-white"
               >
-                Connect Google Calendar
+                Show my calendar
               </a>
             </div>
           )}
@@ -144,7 +120,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
           {conn && (sync.status === "needs_reconnect" || conn.status === "needs_reconnect") && (
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-danger-bg px-3 py-2 text-[13.5px] text-danger">
               <span>Google needs you to reconnect your calendar.</span>
-              <a href="/api/connect/google/start" className="font-bold underline">
+              <a href="/api/auth/google/start?consent=1" className="font-bold underline">
                 Reconnect
               </a>
             </div>
