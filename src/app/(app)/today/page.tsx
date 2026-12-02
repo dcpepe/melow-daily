@@ -65,6 +65,11 @@ export default async function TodayPage() {
     db.boardColumn.findMany({ orderBy: { sortOrder: "asc" } }),
   ]);
   if (granola?.status === "active") after(() => syncGranola(user.id));
+  const accepted = await db.proposal.findMany({
+    where: { status: "ACCEPTED", taskId: { in: openTasks.map((t) => t.id) }, action: { in: ["EMAIL", "MEETING"] } },
+    select: { taskId: true, action: true },
+  });
+  const doItByTask = new Map(accepted.map((a) => [a.taskId!, a.action as "EMAIL" | "MEETING"]));
 
   const toDay = (t: (typeof openTasks)[number]): DayTask => ({
     id: t.id,
@@ -73,6 +78,7 @@ export default async function TodayPage() {
     columnId: t.columnId,
     columnKey: t.column.key,
     columnName: t.column.name,
+    doIt: doItByTask.get(t.id) ?? null,
   });
   const today = openTasks
     .filter((t) => t.column.key === "doing" || dateToYmd(t.dueDate) === todayYmd)

@@ -20,6 +20,7 @@ import { addDays, parseYmd, ymd } from "@/lib/dates";
 import { canonicalTag, DEFAULT_TAGS } from "@/lib/quick-add";
 import { Chip, firstName } from "./ui";
 import { useUndo } from "./undo";
+import { DoIt } from "./do-it";
 
 const SOURCE_LABEL: Record<string, string> = {
   NOTION: "Imported from the Notion board",
@@ -212,6 +213,8 @@ function Editor({
           </button>
         </div>
       )}
+
+      {!archived && <DoIt taskId={detail.id} />}
 
       <div>
         <label htmlFor="task-title" className="mb-1 block text-[13px] text-muted">
