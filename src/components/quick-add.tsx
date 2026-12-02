@@ -72,23 +72,23 @@ export function QuickAdd({
           id="quick-add"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Add a task. Try: Call Nordvolt CFO fri p1 #sales @alex"
+          placeholder="Add a task: Call Nordvolt CFO fri p1 #sales @alex"
           autoComplete="off"
-          className="min-h-10 flex-[1_1_320px] rounded-lg border border-line-2 px-3 text-[15px] focus:outline-2 focus:outline-gold"
+          className="min-h-8 flex-[1_1_220px] rounded-full bg-chip px-3.5 text-[13px] outline-none placeholder:text-muted focus:bg-white focus:outline-1 focus:outline-acc"
         />
         <button
           type="submit"
           disabled={!parsed.title || pending}
-          className="min-h-10 rounded-lg bg-ink px-4 font-bold text-white disabled:opacity-40"
+          className="min-h-8 rounded-full bg-acc px-3.5 text-[13px] font-bold text-white disabled:opacity-40"
         >
-          {pending ? "Adding…" : "Add task"}
+          {pending ? "Adding…" : "Add"}
         </button>
       </div>
       {hints.length > 0 && (
         <div className="flex flex-wrap gap-1.5 text-[12.5px] text-muted" aria-live="polite">
           <span>Will add:</span>
           {hints.map((h, i) => (
-            <span key={i} className="rounded-full bg-gold-bg px-2 text-gold-dark">
+            <span key={i} className="rounded-full bg-acc-bg px-2 text-acc-ink">
               {h}
             </span>
           ))}

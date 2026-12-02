@@ -26,7 +26,7 @@ import { CSS } from "@dnd-kit/utilities";
 import type { BoardColumnData, BoardData, BoardTask, Owner } from "@/lib/board";
 import { clearDone, completeTask, moveTask, reopenTask, restoreTasks } from "@/lib/actions/tasks";
 import { useUndo } from "./undo";
-import { DuePill, firstName, initials } from "./ui";
+import { DuePill, StatusRing, firstName, initials } from "./ui";
 import { QuickAdd } from "./quick-add";
 import { TaskPanel } from "./task-panel";
 
@@ -188,12 +188,10 @@ export function Board({ data, meId, todayYmd }: { data: BoardData; meId: string;
   const active = activeId ? byId.get(activeId) : null;
 
   return (
-    <div className="flex flex-col gap-3.5 px-8 pt-7 max-[600px]:px-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-[28px] font-bold tracking-[-0.01em]">Board</h1>
-          <p className="mt-1 text-muted">Drag cards between columns. Click a card to open it.</p>
-        </div>
+    <div className="flex h-screen flex-col max-[700px]:h-auto">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-2.5">
+        <h1 className="text-[15px] font-bold">Board</h1>
+        <span className="text-muted">{data.tasks.filter((t) => !data.columns.find((c) => c.id === t.columnId)?.isDone).length} open</span>
         <div role="group" aria-label="Filter by owner" className="flex flex-wrap gap-1.5">
           <FilterChip on={owner === "all"} onClick={() => setOwner("all")}>
             All
@@ -207,8 +205,7 @@ export function Board({ data, meId, todayYmd }: { data: BoardData; meId: string;
             Unassigned
           </FilterChip>
         </div>
-      </div>
-
+        <div className="ml-auto w-[min(420px,100%)] max-[700px]:ml-0">
       <QuickAdd
         people={people}
         meId={meId}
@@ -217,14 +214,16 @@ export function Board({ data, meId, todayYmd }: { data: BoardData; meId: string;
         todoColumnId={data.columns.find((c) => c.key === "todo")?.id}
         knownTags={data.tasks.flatMap((t) => t.tags)}
       />
+        </div>
+      </div>
 
       {error && (
-        <p role="alert" className="rounded-lg bg-danger-bg px-3 py-2 text-[13.5px] text-danger">
+        <p role="alert" className="mx-4 mt-2 rounded-lg bg-danger-bg px-3 py-2 text-[13.5px] text-danger">
           {error}
         </p>
       )}
 
-      <div className="overflow-x-auto pb-3">
+      <div className="flex-1 overflow-auto px-4 pt-3 pb-4">
         <DndContext
           sensors={sensors}
           collisionDetection={closestCorners}
@@ -236,7 +235,7 @@ export function Board({ data, meId, todayYmd }: { data: BoardData; meId: string;
             setItems(group(base));
           }}
         >
-          <div className="flex w-max items-start gap-3">
+          <div className="flex w-max items-start gap-2.5">
             {data.columns.map((c) => (
               <Column
                 key={c.id}
@@ -280,8 +279,8 @@ function FilterChip({ on, onClick, children }: { on: boolean; onClick: () => voi
       onClick={onClick}
       aria-pressed={on}
       className={
-        "rounded-full border px-2.5 py-1 text-[13px] " +
-        (on ? "border-gold bg-gold-bg font-bold text-gold-dark" : "border-line bg-white text-[#333]")
+        "rounded-full px-2.5 py-[3px] text-[12.5px] " +
+        (on ? "bg-acc-bg font-bold text-acc-ink" : "bg-chip text-muted hover:text-ink")
       }
     >
       {children}
@@ -316,24 +315,25 @@ function Column({
       ref={setNodeRef}
       aria-label={column.name}
       className={
-        "flex min-h-[460px] w-[268px] flex-col gap-2 rounded-[10px] border p-2.5 " +
-        (isOver ? "border-gold-line bg-[#fbf8f2]" : "border-line bg-panel")
+        "flex min-h-[420px] w-[264px] flex-col gap-1.5 rounded-[14px] p-2 " +
+        (isOver ? "bg-acc-bg outline-2 outline-acc" : "bg-panel")
       }
     >
-      <div className="flex items-baseline justify-between gap-2 px-1 pt-0.5 pb-1">
+      <div className="flex items-center gap-2 px-1.5 pt-1 pb-1.5 text-[13px]">
+        <StatusRing status={column.key} />
         <span className="font-bold">{column.name}</span>
-        <span className="flex items-baseline gap-2.5">
+        <span className="text-muted">{ids.length}</span>
+        <span className="ml-auto flex items-baseline gap-2.5">
           {onClear && ids.length > 0 && (
             <button
               type="button"
               onClick={onClear}
               title="Move every task in Done to the Archive"
-              className="text-[13px] text-muted underline hover:text-ink"
+              className="text-[12.5px] text-muted hover:text-ink"
             >
               Clear
             </button>
           )}
-          <span className="text-muted">{ids.length}</span>
         </span>
       </div>
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
@@ -347,6 +347,7 @@ function Column({
               todayYmd={todayYmd}
               selected={openId === id}
               done={column.isDone}
+              status={column.key}
               onOpen={() => onOpen(id)}
               onToggleDone={() => onToggleDone(id)}
             />
@@ -363,6 +364,7 @@ function SortableCard({
   todayYmd,
   selected,
   done,
+  status,
   onOpen,
   onToggleDone,
 }: {
@@ -371,6 +373,7 @@ function SortableCard({
   todayYmd: string;
   selected: boolean;
   done: boolean;
+  status: string;
   onOpen: () => void;
   onToggleDone: () => void;
 }) {
@@ -391,16 +394,9 @@ function SortableCard({
         aria-label={done ? `Move "${task.title}" back to To do` : `Mark "${task.title}" done`}
         title={done ? "Not done" : "Mark done"}
         onClick={onToggleDone}
-        className={
-          "absolute top-[11px] left-[10px] z-[1] grid h-[18px] w-[18px] place-items-center rounded-full " +
-          (done ? "border border-gold bg-gold text-white" : "border-[1.5px] border-gold bg-white hover:bg-gold-bg")
-        }
+        className="group absolute top-[11px] left-[10px] z-[1] grid h-[16px] w-[16px] place-items-center rounded-full"
       >
-        {done && (
-          <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-            <path d="M2.5 6.2l2.3 2.3 4.7-5" />
-          </svg>
-        )}
+        <StatusRing status={status} className="group-hover:bg-acc-bg" />
       </button>
       <button
         type="button"
@@ -408,8 +404,8 @@ function SortableCard({
         {...listeners}
         onClick={onOpen}
         className={
-          "block w-full cursor-grab rounded-lg bg-white py-2.5 pr-[11px] pl-[36px] text-left shadow-[0_1px_1px_rgba(0,0,0,0.04)] " +
-          (selected ? "border-2 border-gold " : "border border-line hover:border-line-2 ") +
+          "block w-full cursor-grab rounded-[10px] bg-white py-2 pr-2.5 pl-[32px] text-left shadow-[0_1px_1px_rgba(0,0,0,0.02)] " +
+          (selected ? "border border-acc shadow-[0_0_0_1px_var(--color-acc)] " : "border border-line hover:border-line-2 ") +
           (done ? "text-muted" : "")
         }
       >
@@ -437,27 +433,31 @@ function CardBody({
     <>
       <span
         className={
-          "block text-[14px] font-bold " + (done ? "text-muted line-through decoration-[#c9c9c4]" : "text-ink")
+          "block text-[13.5px] leading-snug " + (done ? "text-muted line-through decoration-[#c3c9d3]" : "text-ink")
         }
       >
         {task.title}
       </span>
-      <span className="mt-2 flex flex-wrap items-center gap-[5px]">
+      <span className="mt-1.5 flex flex-wrap items-center gap-[5px] empty:hidden">
         {owners.map((o) => (
           <span
             key={o.id}
             title={firstName(o)}
-            className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#ede6d6] text-[11px] font-bold text-gold-dark"
+            className="inline-flex h-[18px] w-[18px] items-center justify-center rounded-full bg-acc-bg text-[10.5px] font-bold text-acc-ink"
           >
             {initials(o)}
           </span>
         ))}
         {task.dueDate && !done && <DuePill due={task.dueDate} todayYmd={todayYmd} />}
         {task.priority && (
-          <span className="rounded border border-line px-[5px] text-[12px] text-[#333]">{task.priority}</span>
+          <span className="rounded-full bg-chip px-2 text-[12px] text-muted">{task.priority}</span>
         )}
         {task.tags.length > 0 && (
-          <span className="text-[12px] text-muted">{task.tags.map((t) => "#" + t).join(" ")}</span>
+          task.tags.map((t) => (
+            <span key={t} className="rounded-full bg-chip px-2 text-[12px] text-muted">
+              {t}
+            </span>
+          ))
         )}
         {task.checklistTotal > 0 && (
           <span className="text-[12px] text-muted">
@@ -469,7 +469,7 @@ function CardBody({
   );
   if (!lifted) return body;
   return (
-    <div className="w-[246px] rotate-1 cursor-grabbing rounded-lg border border-gold bg-white px-[11px] py-2.5 shadow-lg">
+    <div className="w-[246px] rotate-1 cursor-grabbing rounded-[10px] border border-acc bg-white px-2.5 py-2 shadow-lg">
       {body}
     </div>
   );

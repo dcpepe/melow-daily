@@ -18,11 +18,11 @@ export async function GET(req: NextRequest) {
     const result = await auth(provider, { serverUrl: granolaMcpUrl(), scope: GRANOLA_SCOPE });
     if (result === "AUTHORIZED" || !provider.authUrl) {
       await db.granolaConnection.update({ where: { userId: user.id }, data: { status: "active" } });
-      return NextResponse.redirect(new URL("/today", origin));
+      return NextResponse.redirect(new URL("/connections", origin));
     }
     return NextResponse.redirect(provider.authUrl);
   } catch (e) {
     console.error("[granola] connect failed:", e);
-    return NextResponse.redirect(new URL("/today?granola=error", origin));
+    return NextResponse.redirect(new URL("/connections?granola=error", origin));
   }
 }
