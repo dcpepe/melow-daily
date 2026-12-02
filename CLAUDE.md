@@ -6,7 +6,8 @@ Spec: the Melow Daily build brief (claude.ai/artifact/NEtoWYv23RgmVV5bwovQTY).
 
 - Phase 1 (shipped): Google sign-in, kanban board, task editor, quick add, Notion import.
 - Phase 2 (in progress): Google Calendar sync + Today view (done); Granola proposals with
-  accept/edit/deny (done); next "Do it" drafts and Gmail. Nothing is ever sent without a click.
+  accept/edit/deny (done); "Do it" for accepted Email and Meeting tasks (done); next Gmail
+  reading. Nothing is ever sent without a click.
 
 ## Conventions
 
@@ -22,6 +23,10 @@ Spec: the Melow Daily build brief (claude.ai/artifact/NEtoWYv23RgmVV5bwovQTY).
   Doing today, Overdue, Coming up; a details panel on the right shows the selected row or, with
   nothing selected, the schedule as a thin timeline (bottom sheet on phones). Hidden keys:
   J/K move, A add, D dismiss, X done, Enter open, Esc close; G then T/B/A/C switches page.
+- "Do it" (`src/components/do-it.tsx`, `src/lib/actions/drafts.ts`): for a task accepted from a
+  call, Email tasks get a Claude draft (`src/lib/draft-email.ts`, stored in `Draft`, editable)
+  opened with a Gmail compose link; Meeting tasks get a prefilled Google Calendar link
+  (`src/lib/do-it.ts`). Links carry `authuser` so the right Google account opens. No Gmail scope.
 - Connections (`/connections`): Google Calendar, Granola and Claude status with connect,
   refresh and disconnect. Granola sign-in returns there.
 - Every mutation lives in `src/lib/actions/tasks.ts`: check the session, validate,

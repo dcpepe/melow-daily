@@ -9,6 +9,7 @@ import { refreshCalendar } from "@/lib/actions/calendar";
 import { parseQuickAdd } from "@/lib/quick-add";
 import { parseYmd } from "@/lib/dates";
 import { TaskPanel } from "./task-panel";
+import { DoIt } from "./do-it";
 import { Chip, DuePill, Icon, StatusRing, firstName } from "./ui";
 import { useUndo } from "./undo";
 
@@ -30,6 +31,7 @@ export type DayTask = {
   columnId: string;
   columnKey: string;
   columnName: string;
+  doIt: "EMAIL" | "MEETING" | null; // accepted from a call: Claude can draft the email or the invite
 };
 export type DayEvent = { id: string; title: string; startMin: number; endMin: number; external: boolean; declined: boolean };
 
@@ -237,6 +239,7 @@ export function TodayView(p: TodayProps) {
       >
         <StatusRing status={late ? "late" : t.columnKey} className="group-hover:bg-acc-bg" />
       </button>
+      {t.doIt && <Icon name={t.doIt === "EMAIL" ? "email" : "meeting"} className="text-acc" />}
       <span className="min-w-0 flex-1 truncate">{t.title}</span>
       {t.dueDate && t.columnKey !== "doing" && <DuePill due={t.dueDate} todayYmd={p.todayYmd} />}
       {(late || t.columnKey !== "doing") && (
@@ -324,6 +327,7 @@ export function TodayView(p: TodayProps) {
               Archive
             </button>
           </div>
+          {t.doIt && <DoIt key={t.id} taskId={t.id} />}
         </div>
       </>
     );

@@ -124,6 +124,7 @@ model Task {
   checklist ChecklistItem[]
   comments  TaskComment[]
   activity  TaskActivity[]
+  draft     Draft?
 
   @@index([columnId, sortOrder])
 }
@@ -241,4 +242,16 @@ model Proposal {
   decidedAt  DateTime?
 
   @@index([userId, status])
+}
+
+// "Do it": the email Claude drafted for a task. Opened in Gmail by the user; never sent by the app.
+model Draft {
+  id        String   @id @default(cuid())
+  taskId    String   @unique
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  to        String[] @default([])
+  subject   String   @default("")
+  body      String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
